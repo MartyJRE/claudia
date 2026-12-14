@@ -117,6 +117,7 @@ type watcher struct {
 	mentions map[string]bool
 	baseline [3]bool
 
+	flows       flowWatch
 	summaries   map[string]summary.Summary
 	summarizing chan struct{}
 	summaryMu   sync.Mutex
@@ -181,6 +182,7 @@ func Run(makeBrief func()) error {
 		summarizing: make(chan struct{}, 1),
 	}
 	w.atl, _ = atlassian.New()
+	defer w.flows.close()
 	site := config.Get()
 
 	var lastGL, lastJira time.Time
@@ -211,6 +213,7 @@ func Run(makeBrief func()) error {
 			}()
 		}
 		w.sessions()
+		w.watchFlows()
 		if time.Since(lastGL) >= time.Minute {
 			lastGL = time.Now()
 			if s, err := gitlab.Fetch(); err == nil {
@@ -222,7 +225,7 @@ func Run(makeBrief func()) error {
 		}
 		if w.atl != nil && time.Since(lastJira) >= 2*time.Minute {
 			lastJira = time.Now()
-			if s, err := w.atl.FetchJira(); err == nil {
+			if s, err := w.fetchJira(); err == nil {
 				_ = state.Save("cache-jira.json", s)
 				w.jira(s)
 			} else {
@@ -264,6 +267,7 @@ func (w *watcher) sessions() {
 	seen := map[string]bool{}
 	waiting := map[string]bool{} // window ids with a waiting Claude
 	all := w.store.Sessions()
+	w.flows.sessions = all
 	for _, s := range all {
 		if s.Live == nil || s.Live.Worker != "" {
 			continue
@@ -330,6 +334,7 @@ func borrow(p tmux.Pane) string {
 }
 
 func (w *watcher) gitlab(s gitlab.Snapshot) {
+	w.flows.mrs = append(append([]gitlab.MR{}, s.Mine...), s.Merged...)
 	first := !w.baseline[1]
 	w.baseline[1] = true
 	for _, m := range s.Review {
@@ -363,6 +368,7 @@ func (w *watcher) gitlab(s gitlab.Snapshot) {
 }
 
 func (w *watcher) jira(s atlassian.JiraSnapshot) {
+	w.flows.setIssues(s)
 	first := !w.baseline[2]
 	w.baseline[2] = true
 	for _, m := range s.Mentions {

@@ -27,6 +27,10 @@ type Spec struct {
 	ID      string // the Claude session id, when known
 	Kind    string // what it was started for; picks the window's icon
 	Color   string // a /color name to give the session, if any
+	// Launcher runs in claude's place and gets its arguments.
+	Launcher []string
+	Env      []string
+	Run      int64 // the workflow run it's for
 }
 
 // Colors are the names Claude's /color accepts.
@@ -43,6 +47,7 @@ var kindIcons = map[string]string{
 	"continue":       "\U000F040A", // md-play
 	"look":           "\U000F0337", // md-link
 	"batch":          "\U000F0756", // md-format_list_checks
+	"flow":           "\U000F04E1", // md-swap_horizontal
 }
 
 const kindsFile = "session-kinds.json"
@@ -55,17 +60,13 @@ func Resume(s claude.Session) Spec {
 
 // hint tells the session it can operate claudia itself.
 func hint() []string {
-	self, err := executable()
-	if err != nil {
-		self = "claudia"
-	}
 	return []string{"--append-system-prompt", fmt.Sprintf(
 		"This session runs in tmux, started from claudia, the user's terminal dashboard. "+
 			"`%[1]s ctl here` prints, as JSON, what this session is about: its MRs, its Jira ticket and the claudia inbox items waiting on the user for it. "+
 			"When the user asks whether the thing is done or closed, check it (glab, Jira) and answer. "+
 			"When it's handled, or the user wants to go back to claudia, run `%[1]s ctl dismiss --here` to clear its inbox items and `%[1]s ctl home` to switch the terminal back to claudia "+
 			"(`%[1]s ctl home --close` also ends this session; only use it when the user asks to close it). `%[1]s ctl help` lists the rest. "+
-			"`%[1]s teams help` reads and answers Microsoft Teams chats and threads, starts chats and posts, sends files and reads the calendar; send nothing there without the user's OK on the exact text.", self)}
+			"`%[1]s teams help` reads and answers Microsoft Teams chats and threads, starts chats and posts, sends files and reads the calendar; send nothing there without the user's OK on the exact text.", Self())}
 }
 
 // New starts a fresh session with a known id, so claudia can pair it with an MR or
@@ -77,6 +78,35 @@ func New(dir string, p claude.Profile, name, prompt string) (Spec, string) {
 		args = append(args, prompt)
 	}
 	return Spec{Dir: dir, Profile: p, Name: name, Args: args, ID: id}, id
+}
+
+// RunEnv names the workflow run a session was started for.
+const RunEnv = "CLAUDIA_FLOW_RUN"
+
+// AsStep makes the session the workflow run id. The note joins the appended
+// system prompt, since a second --append-system-prompt replaces the first.
+func (sp Spec) AsStep(run int64, launcher []string, permissionMode, note string) Spec {
+	sp.Kind, sp.Run, sp.Launcher = "flow", run, launcher
+	sp.Args = slices.Clone(sp.Args)
+	if i := slices.Index(sp.Args, "--append-system-prompt"); i >= 0 && i+1 < len(sp.Args) {
+		sp.Args[i+1] += " " + note
+	} else {
+		sp.Args = append([]string{"--append-system-prompt", note}, sp.Args...)
+	}
+	if permissionMode != "" {
+		sp.Args = append([]string{"--permission-mode", permissionMode}, sp.Args...)
+	}
+	sp.Env = append(slices.Clone(sp.Env), fmt.Sprintf("%s=%d", RunEnv, run))
+	return sp
+}
+
+// Self is the claudia binary, for a session to call.
+func Self() string {
+	self, err := executable()
+	if err != nil {
+		return "claudia"
+	}
+	return self
 }
 
 func uuid() string {
@@ -109,14 +139,17 @@ func Start(sp Spec) (string, error) {
 		bin = filepath.Join(home, ".local", "bin", "claude")
 	}
 	argv := []string{bin}
+	if len(sp.Launcher) > 0 {
+		argv = slices.Clone(sp.Launcher)
+	}
 	if slices.Contains(config.Get().RemoteControl, sp.Profile.Name) {
 		argv = append(argv, "--remote-control", sp.Name)
 	}
 	argv = append(argv, sp.Args...)
-	if sp.Color != "" && sp.ID != "" {
+	if sp.Color != "" && sp.ID != "" && len(sp.Launcher) == 0 {
 		argv = withColor(bin, sp, argv)
 	}
-	env := []string{"CLAUDE_CONFIG_DIR=" + sp.Profile.Dir}
+	env := append([]string{"CLAUDE_CONFIG_DIR=" + sp.Profile.Dir}, sp.Env...)
 	session := sp.Session
 	if session == "" {
 		session = SessionName(sp.Dir)

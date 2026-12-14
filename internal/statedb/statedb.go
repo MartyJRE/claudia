@@ -1,5 +1,5 @@
 // Package statedb opens state.db, the SQLite file the TUI and the watcher
-// share: the cost ledger.
+// share: the cost ledger and the workflows' runs.
 package statedb
 
 import (
@@ -82,6 +82,25 @@ var Migrations = []string{
 	DROP TABLE IF EXISTS overrides;
 	DROP TABLE IF EXISTS agreed;
 	DROP TABLE IF EXISTS todos;`,
+
+	`CREATE TABLE flow_runs (
+		id         INTEGER PRIMARY KEY AUTOINCREMENT,
+		ticket     TEXT NOT NULL,
+		flow       TEXT NOT NULL,
+		step       TEXT NOT NULL,
+		round      INTEGER NOT NULL,
+		session    TEXT NOT NULL DEFAULT '',
+		dir        TEXT NOT NULL DEFAULT '',
+		state      TEXT NOT NULL,
+		text       TEXT NOT NULL DEFAULT '',
+		started_by TEXT NOT NULL DEFAULT '',
+		started    INTEGER NOT NULL,
+		updated    INTEGER NOT NULL,
+		finished   INTEGER NOT NULL DEFAULT 0,
+		UNIQUE (ticket, flow, step, round)
+	);
+	CREATE INDEX flow_runs_session ON flow_runs (session);
+	CREATE TABLE flow_flags (key TEXT PRIMARY KEY);`,
 }
 
 // Open opens state.db in the state dir, migrating it as needed. The TUI and

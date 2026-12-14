@@ -58,12 +58,50 @@ type Transcript struct {
 	Updated     time.Time
 	// Activity is the newest tool call still waiting for its result.
 	Activity Activity
+	// Recent is the last tool calls, oldest first, and Spent the output tokens
+	// of each of the last minutes with any. Both are replaced, never changed in
+	// place, since the UI reads them while Feed runs.
+	Recent []Call
+	Spent  []Minute
 
 	offset   int64
 	size     int64
 	mtime    time.Time
 	requests map[string]bool
 	pending  []pendingTool
+}
+
+// Call is one tool call, finished or not.
+type Call struct {
+	At time.Time
+	Activity
+}
+
+// Minute is the output tokens of one minute, given as Unix minutes.
+type Minute struct {
+	At     int64
+	Output int
+}
+
+const (
+	recentCalls  = 20
+	spentMinutes = 60
+)
+
+func keepLast[T any](s []T, v T, n int) []T {
+	out := append(slices.Clone(s), v)
+	return out[max(0, len(out)-n):]
+}
+
+func (t *Transcript) spend(at time.Time, output int) {
+	m := at.Unix() / 60
+	if n := len(t.Spent); n > 0 && t.Spent[n-1].At == m {
+		out := slices.Clone(t.Spent)
+		out[n-1].Output += output
+		t.Spent = out
+		return
+	}
+	t.Spent = keepLast(t.Spent, Minute{m, output}, spentMinutes)
 }
 
 // Turn is one prompt (Role "user") or reply ("assistant") in a Tail.
@@ -282,7 +320,7 @@ func (t *Transcript) apply(line []byte) {
 		t.ContextFull = false
 		t.addTurn("assistant", replyText(e.Message.Content))
 		t.notePlan(e.Message.Content)
-		t.noteTools(e.Message.Content)
+		t.noteTools(e.Message.Content, e.Timestamp)
 		if m := e.Message.Model; m != "" {
 			if m != t.Model {
 				t.Models = append(t.Models, m)
@@ -295,6 +333,7 @@ func (t *Transcript) apply(line []byte) {
 			t.Usage.Requests++
 			t.Usage.Input += u.Input
 			t.Usage.Output += u.Output
+			t.spend(e.Timestamp, u.Output)
 			t.Usage.CacheRead += u.CacheRead
 			t.Usage.CacheCreation += u.CacheCreation
 			t.Context = u.Input + u.CacheRead + u.CacheCreation

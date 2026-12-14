@@ -10,6 +10,7 @@ import (
 
 	"github.com/MartyJRE/claudia/internal/atlassian"
 	"github.com/MartyJRE/claudia/internal/claude"
+	"github.com/MartyJRE/claudia/internal/flow"
 	"github.com/MartyJRE/claudia/internal/gitlab"
 	"github.com/MartyJRE/claudia/internal/launch"
 	"github.com/MartyJRE/claudia/internal/repos"
@@ -114,6 +115,7 @@ func (m *Model) loadSessions() tea.Cmd {
 
 func (m *Model) fetch(src source) tea.Cmd {
 	atl, atlErr, tm, gen := m.atl, m.atlErr, m.tm, m.configGen
+	queues, keys := m.flows.Wanted(flow.All())
 	return func() tea.Msg {
 		f := fetched{src: src, gen: gen}
 		switch src {
@@ -123,7 +125,11 @@ func (m *Model) fetch(src source) tea.Cmd {
 			if atl == nil {
 				return fetched{src, nil, atlErr, gen}
 			}
-			f.data, f.err = fetchJira(atl)
+			s, err := fetchJira(atl)
+			if err == nil && len(queues)+len(keys) > 0 {
+				_ = addFlows(atl, &s, queues, keys) // the rest of Jira still shows
+			}
+			f.data, f.err = s, err
 		case srcConfluence:
 			if atl == nil {
 				return fetched{src, nil, atlErr, gen}

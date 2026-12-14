@@ -16,7 +16,9 @@ type Issue struct {
 	Type     string `json:"type"`
 	Priority string `json:"priority"`
 	Assignee string `json:"assignee"`
-	Parent   string `json:"parent"`
+	// AssigneeID tells two people of one name apart.
+	AssigneeID string `json:"assignee_id,omitempty"`
+	Parent     string `json:"parent"`
 	// The parent's own fields, so an epic that isn't in the list can still head
 	// its children in the tree.
 	ParentSummary  string    `json:"parent_summary,omitempty"`
@@ -27,13 +29,21 @@ type Issue struct {
 	Sprint         *Sprint   `json:"sprint,omitempty"`
 	Mine           bool      `json:"mine"`
 	Updated        time.Time `json:"updated"`
+	Labels         []string  `json:"labels,omitempty"`
 }
 
 type JiraSnapshot struct {
-	Sprint    []Issue   `json:"sprint"`
-	Team      []Issue   `json:"team"`
-	Mentions  []Mention `json:"mentions"`
-	FetchedAt time.Time `json:"fetched_at"`
+	Sprint   []Issue   `json:"sprint"`
+	Team     []Issue   `json:"team"`
+	Mentions []Mention `json:"mentions"`
+	MyID     string    `json:"my_id,omitempty"`
+	MyName   string    `json:"my_name,omitempty"`
+	// Queues are the tickets waiting for each workflow, in the query's order,
+	// and Flow those on their way through one.
+	Queues    map[string][]Issue `json:"queues,omitempty"`
+	QueueErrs map[string]string  `json:"queue_errs,omitempty"`
+	Flow      []Issue            `json:"flow,omitempty"`
+	FetchedAt time.Time          `json:"fetched_at"`
 }
 
 type Sprint struct {
@@ -98,7 +108,8 @@ type rawIssue struct {
 				} `json:"issuetype"`
 			} `json:"fields"`
 		} `json:"parent"`
-		Updated string `json:"updated"`
+		Updated string   `json:"updated"`
+		Labels  []string `json:"labels"`
 	} `json:"fields"`
 	Raw map[string]json.RawMessage `json:"-"`
 }
@@ -147,6 +158,7 @@ func (r rawIssue) issue(sf, me string) Issue {
 		Type:     r.Fields.IssueType.Name,
 		Priority: r.Fields.Priority.Name,
 		Level:    r.Fields.IssueType.Level,
+		Labels:   r.Fields.Labels,
 	}
 	if raw, ok := r.Raw[sf]; ok && sf != "" {
 		var ss []Sprint
@@ -155,7 +167,7 @@ func (r rawIssue) issue(sf, me string) Issue {
 		}
 	}
 	if a := r.Fields.Assignee; a != nil {
-		i.Assignee = a.DisplayName
+		i.Assignee, i.AssigneeID = a.DisplayName, a.AccountID
 		i.Mine = a.AccountID == me
 	}
 	if p := r.Fields.Parent; p != nil {
@@ -176,7 +188,7 @@ func (c *Client) search(jql string, me string) ([]Issue, error) {
 	for {
 		q := url.Values{
 			"jql":        {jql},
-			"fields":     {strings.TrimSuffix("summary,status,issuetype,priority,assignee,parent,updated,"+sf, ",")},
+			"fields":     {strings.TrimSuffix("summary,status,issuetype,priority,assignee,parent,updated,labels,"+sf, ",")},
 			"maxResults": {"100"},
 		}
 		if next != "" {
@@ -209,7 +221,7 @@ func (c *Client) Issues(keys []string) ([]Issue, error) {
 		var res struct {
 			Issues []rawIssue `json:"issues"`
 		}
-		body := map[string]any{"issueIdsOrKeys": part, "fields": []string{"summary", "status", "issuetype", "parent"}}
+		body := map[string]any{"issueIdsOrKeys": part, "fields": []string{"summary", "status", "issuetype", "parent", "assignee", "labels"}}
 		if err := c.do("POST", "/rest/api/3/issue/bulkfetch", nil, body, &res); err != nil {
 			return nil, err
 		}
@@ -221,19 +233,26 @@ func (c *Client) Issues(keys []string) ([]Issue, error) {
 }
 
 func (c *Client) Me() (string, error) {
+	id, _, err := c.myself()
+	return id, err
+}
+
+func (c *Client) myself() (id, name string, err error) {
 	var me struct {
-		AccountID string `json:"accountId"`
+		AccountID   string `json:"accountId"`
+		DisplayName string `json:"displayName"`
 	}
-	err := c.do("GET", "/rest/api/3/myself", nil, nil, &me)
-	return me.AccountID, err
+	err = c.do("GET", "/rest/api/3/myself", nil, nil, &me)
+	return me.AccountID, me.DisplayName, err
 }
 
 func (c *Client) FetchJira() (JiraSnapshot, error) {
 	var s JiraSnapshot
-	me, err := c.Me()
+	me, name, err := c.myself()
 	if err != nil {
 		return s, err
 	}
+	s.MyID, s.MyName = me, name
 	s.Sprint, err = c.search("assignee = currentUser() AND (sprint in openSprints() OR sprint in futureSprints() OR statusCategory = indeterminate) ORDER BY Rank", me)
 	if err != nil {
 		return s, err
@@ -249,6 +268,44 @@ func (c *Client) FetchJira() (JiraSnapshot, error) {
 	}
 	s.FetchedAt = time.Now()
 	return s, nil
+}
+
+// AddFlows reads what the workflows need: queues by workflow, as JQL, and the
+// tickets with these keys. A query with a mistake only leaves its queue empty.
+func (c *Client) AddFlows(s *JiraSnapshot, queues map[string]string, keys []string) error {
+	s.Queues, s.QueueErrs = map[string][]Issue{}, map[string]string{}
+	for id, jql := range queues {
+		is, err := c.search(jql, s.MyID)
+		if err != nil {
+			s.QueueErrs[id] = err.Error()
+			continue
+		}
+		s.Queues[id] = is
+	}
+	var err error
+	s.Flow, err = c.Issues(keys)
+	for i := range s.Flow {
+		s.Flow[i].Mine = s.MyID != "" && s.Flow[i].AssigneeID == s.MyID
+	}
+	return err
+}
+
+// Known is every issue of the snapshot by key, those in your sprint last so
+// that they win.
+func (s JiraSnapshot) Known() map[string]Issue {
+	out := map[string]Issue{}
+	add := func(is []Issue) {
+		for _, i := range is {
+			out[i.Key] = i
+		}
+	}
+	for _, q := range s.Queues {
+		add(q)
+	}
+	add(s.Flow)
+	add(s.Team)
+	add(s.Sprint)
+	return out
 }
 
 type Transition struct {

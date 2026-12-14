@@ -154,7 +154,7 @@ func Check(f File) error {
 }
 
 // TabNames are the tabs claudia has, in their default order.
-var TabNames = []string{"Inbox", "Sessions", "Review", "My MRs", "Jira", "Mentions", "Confluence", "Notes", "Usage", "Standup", "Board"}
+var TabNames = []string{"Inbox", "Sessions", "Review", "My MRs", "Jira", "Mentions", "Confluence", "Notes", "Usage", "Standup", "Board", "Flows"}
 
 func CheckTabs(tabs []string) error {
 	for _, t := range tabs {

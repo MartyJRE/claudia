@@ -117,6 +117,10 @@ func (m *Model) currentTicket() string {
 		if r, ok := m.currentSession(); ok {
 			return m.ix.SessionTicket[r.ID]
 		}
+	case vFlows:
+		if r, ok := m.currentFlow(); ok {
+			return r.key
+		}
 	case vBoard:
 		if c, ok := m.currentCard(); ok && c.review() {
 			return mrTicket(*c.mr)

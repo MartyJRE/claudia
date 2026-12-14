@@ -19,6 +19,7 @@ import (
 	"github.com/MartyJRE/claudia/internal/brief"
 	"github.com/MartyJRE/claudia/internal/claude"
 	"github.com/MartyJRE/claudia/internal/config"
+	"github.com/MartyJRE/claudia/internal/flow"
 	"github.com/MartyJRE/claudia/internal/gitlab"
 	"github.com/MartyJRE/claudia/internal/state"
 	"github.com/MartyJRE/claudia/internal/tmux"
@@ -72,6 +73,15 @@ func TestWritePreviews(t *testing.T) {
 			demoBoard(m)
 			m.boardFocus = true // stepped in, so a card and its detail show
 			return m.cur[vBoard].pos
+		}},
+		{"flows.svg", vFlows, func(m *Model) int {
+			withConfig(t, func(c *config.Config) {
+				c.RoundedPillsRaw = &square
+				c.Tabs = []string{"Inbox", "Sessions", "Review", "My MRs", "Jira", "Usage", "Flows"}
+			})
+			demoFlows(t, m)
+			m.width, m.height = 150, 45
+			return slices.IndexFunc(m.vis.flows, func(r flowRow) bool { return r.key == "ABC-412" })
 		}},
 	}
 	for _, s := range shots {
@@ -172,6 +182,44 @@ func demoBoard(m *Model) {
 	m.links.SetTicket(analysis.ID, "ABC-403")
 	m.sessions = append(m.sessions, analysis)
 	m.costs = ticketCosts(m.ledger)
+	m.reindex()
+}
+
+// demoFlows is a workflow with a ticket in each state.
+func demoFlows(t *testing.T, m *Model) {
+	plugShell(t, m, map[string]string{"bugs.json": `{"label": "Bugs", "queue": "q", "steps": [
+		{"name": "analyse", "prompt": "x"}, {"name": "implement", "start": "ask", "prompt": "x"},
+		{"name": "db check", "start": "auto", "when": {"labels": ["db"]}, "prompt": "x"}, {"name": "test plan", "start": "auto", "prompt": "x"}]}`})
+	now := time.Now()
+	m.jira.Queues = map[string][]atlassian.Issue{"bugs": {{Key: "ABC-420", Summary: "Settlement report export"}, {Key: "ABC-422", Summary: "Weekly email digest"}}}
+	work := m.sessions[slices.IndexFunc(m.sessions, func(r row) bool { return r.working() })]
+	run := func(key, step, state, text, session string, ago, took time.Duration) {
+		r := flow.Run{ID: 1, Ticket: key, Flow: "bugs", Step: step, State: state, Text: text, Session: session, Started: now.Add(-ago), Updated: now.Add(took - ago)}
+		if state == flow.Done || state == flow.Failed {
+			r.Finished = r.Updated
+		}
+		m.flows.Runs = append(m.flows.Runs, r)
+	}
+	run("ABC-398", "analyse", flow.Done, "the cutoff is checked in two places", "", 5*time.Hour, 4*time.Minute)
+	run("ABC-398", "implement", flow.Done, "!227 payments, pipeline green", "demo-398", 4*time.Hour, 26*time.Minute)
+	run("ABC-398", "test plan", flow.Done, "posted to Jira, you reviewed it", "", 3*time.Hour, 3*time.Minute)
+	run("ABC-403", "analyse", flow.Waiting, "Round each line, or only the total?", "demo-403", 50*time.Minute, 5*time.Minute)
+	run("ABC-401", "analyse", flow.Done, "amounts move from floats to integer cents", "demo-401", 40*time.Minute, 6*time.Minute)
+	run("ABC-412", "analyse", flow.Done, "retry with backoff, then the dead-letter queue", "", 25*time.Minute, 5*time.Minute)
+	run("ABC-412", "implement", flow.Running, "", work.ID, 12*time.Minute, 0)
+	for i := range m.sessions {
+		if m.sessions[i].ID != work.ID {
+			continue
+		}
+		for j, a := range []claude.Activity{{Verb: "reading", Detail: "internal/webhook/retry.go"}, {Verb: "reading", Detail: "maxAttempts"}, {Verb: "editing", Detail: "internal/webhook/retry.go"},
+			{Verb: "running", Detail: "go test ./internal/webhook"}, {Verb: "editing", Detail: "internal/webhook/retry_test.go"}, {Verb: "delegating", Detail: "check the other callers"}, {Verb: "running", Detail: "go test ./..."}} {
+			m.sessions[i].Recent = append(m.sessions[i].Recent, claude.Call{At: now.Add(time.Duration(j-7) * time.Minute), Activity: a})
+		}
+		for j := range 12 {
+			m.sessions[i].Spent = append(m.sessions[i].Spent, claude.Minute{At: now.Unix()/60 - int64(12-j), Output: 400 + j*j*131%1900})
+		}
+	}
+	m.flowUse = map[string]float64{"bugs": 58}
 	m.reindex()
 }
 

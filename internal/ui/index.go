@@ -28,13 +28,10 @@ func buildSessionIndex(sessions []claude.Session, gl gitlab.Snapshot, js atlassi
 		MRSessions:    map[string][]string{},
 		TicketMRs:     map[string][]gitlab.MR{},
 		TicketSess:    map[string][]string{},
-		Issues:        map[string]atlassian.Issue{},
 		MRs:           map[string]gitlab.MR{},
 		ItemSessions:  map[string][]string{},
 	}
-	for _, i := range append(js.Team, js.Sprint...) {
-		ix.Issues[i.Key] = i
-	}
+	ix.Issues = js.Known()
 	for _, list := range [][]gitlab.MR{gl.Review, gl.Mine, gl.Merged} {
 		for _, m := range list {
 			ix.MRs[m.WebURL] = m

@@ -31,6 +31,7 @@ func briefRef(key, path string, err error) string {
 type intent struct {
 	id, label string
 	start     func(m *Model) (tea.Model, tea.Cmd)
+	hint      string
 }
 
 // claudeForTicket offers the sessions that fit the ticket, with the cursor on
@@ -57,24 +58,24 @@ func (m *Model) claudeForTicket(key, summary string) (tea.Model, tea.Cmd) {
 	}
 
 	intents := []intent{
-		{"analysis", "Analysis", func(m *Model) (tea.Model, tea.Cmd) {
+		{id: "analysis", label: "Analysis", start: func(m *Model) (tea.Model, tea.Cmd) {
 			return m.ticketSession(key, summary, "analysis", "analyse", "analyse "+key+" in", func(path string, err error) string {
 				return fillBrief(getConfig().AnalysisPrompt, key, path, err)
 			})
 		}},
-		{"implementation", "Implementation", func(m *Model) (tea.Model, tea.Cmd) {
+		{id: "implementation", label: "Implementation", start: func(m *Model) (tea.Model, tea.Cmd) {
 			return m.ticketSession(key, summary, "implementation", "implement", "implement "+key+" in", func(path string, err error) string {
 				return fillBrief(getConfig().ImplementationPrompt, key, path, err)
 			})
 		}},
-		{"general", "General", func(m *Model) (tea.Model, tea.Cmd) { return m.briefSession(key, summary) }},
-		{"continue", "Continue", func(m *Model) (tea.Model, tea.Cmd) {
+		{id: "general", label: "General", start: func(m *Model) (tea.Model, tea.Cmd) { return m.briefSession(key, summary) }},
+		{id: "continue", label: "Continue", start: func(m *Model) (tea.Model, tea.Cmd) {
 			return m.ticketSession(key, summary, "continue", "continue", "continue "+key+" in", func(path string, err error) string {
 				return briefRef(key, path, err) + ". I'm working on it. Check where the work stands: the branches for " + key +
 					" in this repo and its MRs" + m.mrList(key) + ", against the acceptance criteria. Summarise what's done, what's left, and propose the next steps. Don't change files yet."
 			})
 		}},
-		{"test", "Test plan", func(m *Model) (tea.Model, tea.Cmd) {
+		{id: "test", label: "Test plan", start: func(m *Model) (tea.Model, tea.Cmd) {
 			return m.ticketSession(key, summary, "test", "test plan", "test plan for "+key+" in", func(path string, err error) string {
 				return briefRef(key, path, err) + " and look at the changes that went in for it" + m.mrList(key) +
 					". It's ready for testing: write a test plan for devel from the acceptance criteria, with concrete requests or UI steps, expected results and edge cases. " + noWrites
@@ -83,16 +84,19 @@ func (m *Model) claudeForTicket(key, summary string) (tea.Model, tea.Cmd) {
 	}
 	if review != nil {
 		mr := *review
-		intents = append(intents, intent{"review", fmt.Sprintf("Review !%d %s", mr.IID, mr.Repo()), func(m *Model) (tea.Model, tea.Cmd) { return m.reviewWithClaude(mr) }})
+		intents = append(intents, intent{id: "review", label: fmt.Sprintf("Review !%d %s", mr.IID, mr.Repo()), start: func(m *Model) (tea.Model, tea.Cmd) { return m.reviewWithClaude(mr) }})
 	}
 	if threads != nil {
 		mr := *threads
-		intents = append(intents, intent{"fix", fmt.Sprintf("Fix threads on !%d %s", mr.IID, mr.Repo()), func(m *Model) (tea.Model, tea.Cmd) { return m.addressThreads(mr) }})
+		intents = append(intents, intent{id: "fix", label: fmt.Sprintf("Fix threads on !%d %s", mr.IID, mr.Repo()), start: func(m *Model) (tea.Model, tea.Cmd) { return m.addressThreads(mr) }})
 	}
+
+	flows, under := m.flowIntents(key, summary)
+	intents = append(intents, flows...)
 
 	ask, asking := m.askingSession(key)
 	if asking {
-		intents = append([]intent{{"answer", "Answer " + ask.Name(), func(m *Model) (tea.Model, tea.Cmd) { return m.jumpTo(ask) }}}, intents...)
+		intents = append([]intent{{id: "answer", label: "Answer " + ask.Name(), start: func(m *Model) (tea.Model, tea.Cmd) { return m.jumpTo(ask) }}}, intents...)
 	}
 
 	fits := "general"
@@ -105,6 +109,8 @@ func (m *Model) claudeForTicket(key, summary string) (tea.Model, tea.Cmd) {
 	switch {
 	case asking:
 		fits = "answer"
+	case under != "":
+		fits = under
 	case pending:
 		fits = "review"
 	case threads != nil:
@@ -119,8 +125,9 @@ func (m *Model) claudeForTicket(key, summary string) (tea.Model, tea.Cmd) {
 
 	var items []choice
 	for _, it := range intents {
-		hint := ""
+		hint := it.hint
 		switch {
+		case hint != "":
 		case it.id == "answer":
 			hint = "needs you"
 		case it.id == fits:
@@ -195,10 +202,9 @@ func (m *Model) replyToMention(x mention) (tea.Model, tea.Cmd) {
 	})
 }
 
-// ticketSession picks a repo (those on the ticket's branch or holding its MRs
-// first) and starts claude paired with the ticket. prompt receives the exported
-// brief; the export runs off the UI thread.
-func (m *Model) ticketSession(key, summary, intent, verb, title string, prompt func(path string, err error) string) (tea.Model, tea.Cmd) {
+// pickTicketRepo picks a repo, those on the ticket's branch or holding its MRs
+// first.
+func (m *Model) pickTicketRepo(key, title string, then func(*Model, string, claude.Profile) (tea.Model, tea.Cmd)) {
 	lower := strings.ToLower(key)
 	onBranch := slices.ContainsFunc(m.repos, func(r repos.Repo) bool { return strings.Contains(strings.ToLower(r.Branch), lower) })
 	mrRepo := map[string]string{}
@@ -221,7 +227,13 @@ func (m *Model) ticketSession(key, summary, intent, verb, title string, prompt f
 			return true, iid + " · " + r.Branch
 		}
 		return false, ""
-	}, func(m *Model, dir string, p claude.Profile) (tea.Model, tea.Cmd) {
+	}, then)
+}
+
+// ticketSession picks a repo and starts claude paired with the ticket. prompt
+// receives the exported brief; the export runs off the UI thread.
+func (m *Model) ticketSession(key, summary, intent, verb, title string, prompt func(path string, err error) string) (tea.Model, tea.Cmd) {
+	m.pickTicketRepo(key, title, func(m *Model, dir string, p claude.Profile) (tea.Model, tea.Cmd) {
 		name := m.sessionTitle(intent, verb, key, summary)
 		atl, bg := m.atl, m.background
 		return m, func() tea.Msg {
@@ -317,6 +329,9 @@ func (m *Model) claudeForInbox(it inboxItem) (tea.Model, tea.Cmd) {
 		m.answerInvite(it.tw)
 	case kMail:
 		return m.replyToMail(it.tw)
+	case kFlow:
+		m.forItem = ""
+		return m.claudeForFlow(it)
 	}
 	return m, nil
 }

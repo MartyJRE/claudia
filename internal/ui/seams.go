@@ -11,6 +11,7 @@ import (
 	"github.com/MartyJRE/claudia/internal/atlassian"
 	"github.com/MartyJRE/claudia/internal/claude"
 	"github.com/MartyJRE/claudia/internal/config"
+	"github.com/MartyJRE/claudia/internal/flow"
 	"github.com/MartyJRE/claudia/internal/gitlab"
 	"github.com/MartyJRE/claudia/internal/launch"
 	"github.com/MartyJRE/claudia/internal/repos"
@@ -55,10 +56,13 @@ var (
 
 	fetchJira       = (*atlassian.Client).FetchJira
 	fetchTickets    = (*atlassian.Client).Issues
+	addFlows        = (*atlassian.Client).AddFlows
 	fetchConfluence = (*atlassian.Client).FetchConfluence
 	exportJiraBrief = (*atlassian.Client).ExportBrief
 	jiraTransitions = (*atlassian.Client).Transitions
 	transitionIssue = (*atlassian.Client).Transition
+
+	openFlows = flow.Open
 
 	newTeams     = teams.New
 	fetchTeams   = (*teams.Client).Fetch

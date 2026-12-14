@@ -179,7 +179,7 @@ func TestFetchJira(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if !strings.HasSuffix(fieldsAsked[0], ",updated,customfield_10020") {
+	if !strings.HasSuffix(fieldsAsked[0], ",updated,labels,customfield_10020") {
 		t.Errorf("fields %q", fieldsAsked[0])
 	}
 	if len(s.Mentions) != 2 {
@@ -201,7 +201,7 @@ func TestIssues(t *testing.T) {
 	c, srv := newFakeJira(t, map[string]func(http.ResponseWriter, *http.Request){
 		"/rest/api/3/issue/bulkfetch": func(w http.ResponseWriter, r *http.Request) {
 			io.WriteString(w, `{"issues":[{"key":"PAY-2","fields":{"summary":"Refund","status":{"name":"Done","statusCategory":{"key":"done"}},
-				"issuetype":{"name":"Subtask","hierarchyLevel":-1},"parent":{"key":"PAY-1","fields":{"summary":"Refunds"}}}}],"issueErrors":[]}`)
+				"issuetype":{"name":"Subtask","hierarchyLevel":-1},"labels":["db"],"parent":{"key":"PAY-1","fields":{"summary":"Refunds"}}}}],"issueErrors":[]}`)
 		},
 	})
 	keys := make([]string, 101)
@@ -212,7 +212,7 @@ func TestIssues(t *testing.T) {
 	if err != nil || len(got) != 2 {
 		t.Fatalf("%v %+v", err, got)
 	}
-	if is := got[0]; is.Key != "PAY-2" || is.Summary != "Refund" || is.Category != "done" || is.Level != -1 || is.Parent != "PAY-1" || is.Mine {
+	if is := got[0]; is.Key != "PAY-2" || is.Summary != "Refund" || is.Category != "done" || is.Level != -1 || is.Parent != "PAY-1" || is.Mine || !slices.Equal(is.Labels, []string{"db"}) {
 		t.Errorf("issue %+v", is)
 	}
 	for _, p := range srv.posts {
@@ -470,5 +470,28 @@ func TestDownloadError(t *testing.T) {
 func TestTrimDate(t *testing.T) {
 	if trimDate("2026-11-01T10:00") != "2026-11-01" || trimDate("short") != "short" {
 		t.Error("trimDate")
+	}
+}
+
+func TestAddFlows(t *testing.T) {
+	c, _ := newFakeJira(t, map[string]func(http.ResponseWriter, *http.Request){
+		"/rest/api/3/search/jql": func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("jql") == "bad" {
+				http.Error(w, `{"errorMessages":["no such field"]}`, 400)
+				return
+			}
+			io.WriteString(w, `{"issues":[{"key":"PAY-1","fields":{"summary":"queued"}}]}`)
+		},
+		"/rest/api/3/issue/bulkfetch": reply(`{"issues":[{"key":"PAY-2","fields":{"summary":"going","assignee":{"accountId":"me","displayName":"Me"}}}]}`),
+	})
+	s := JiraSnapshot{MyID: "me", Sprint: []Issue{{Key: "PAY-1", Summary: "in my sprint"}}}
+	if err := c.AddFlows(&s, map[string]string{"a": "ok", "b": "bad"}, []string{"PAY-2"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Queues["a"]) != 1 || s.QueueErrs["b"] == "" || !s.Flow[0].Mine {
+		t.Errorf("%+v", s)
+	}
+	if k := s.Known(); len(k) != 2 || k["PAY-1"].Summary != "in my sprint" {
+		t.Errorf("%+v", k)
 	}
 }

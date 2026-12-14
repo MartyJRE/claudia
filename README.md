@@ -45,6 +45,7 @@ switches between those sessions.
 | 9 | Usage | Tokens and API-equivalent cost per day or per ticket, plan limits |
 | `tab` | Standup | What you did since the last standup, what's on today, what's blocked |
 | | Board | Your tickets and reviews as a kanban by stage; off unless `tabs` lists it, see [Board](#board) |
+| | Flows | Every ticket's way through its workflow; there once you have one, see [Workflows](#workflows) |
 
 Every view lists its keys in the footer, and every key can be rebound (see
 `keys` under [Configuration](#configuration)).
@@ -171,6 +172,94 @@ Blocked is your open MRs waiting on review and your tickets in a blocked or
 waiting status, and for how long. The
 points are in `standup.language` (default English). `claudia standup` prints
 fresh ones from a shell.
+
+## Workflows
+
+A workflow takes a ticket through steps, each a Claude session of its own:
+analyse, implement, test plan, whatever your process is. It's a JSON file in
+`~/.config/claudia/workflows/`: drop one in to plug it in, delete it to unplug
+it. Without any, claudia has no trace of them.
+
+```json
+{
+  "label": "Hot tub",
+  "match": {"labels": ["hot-tub"]},
+  "steps": [
+    {"name": "analyse", "posts": "never", "prompt": "/story-analysis {key}"},
+    {"name": "implement", "start": "ask", "prompt": "Implement {key}, described in {brief}"},
+    {"name": "db check", "start": "auto", "when": {"labels": ["db"]}, "prompt": "Check the migrations of {key}"}
+  ]
+}
+```
+
+`c` on a ticket that `match` fits (by `labels`, `types` and `statuses`; every
+ticket without it) offers the workflow among the other sessions. Once the ticket
+is under way its next step is preselected. A step's session ends by reporting
+`claudia ctl step done|ask|failed "<text>"`, which is what moves the ticket on.
+Run a step again and what came after it counts as not done.
+
+<img src="assets/flows.svg" width="860" alt="Flows: each ticket as a track through its workflow's steps, with live activity and limits below">
+
+The **Flows** tab draws each ticket as a track through the steps, then the ones
+in the workflow's `queue`. Below are what the selected ticket's session is doing
+right now and the limits automatic steps keep to.
+
+| Key | In Flows |
+|---|---|
+| `enter` | go to the step's session |
+| `c` / `C` | start, approve, try again or answer, whichever the ticket needs |
+| `space` | one ticket's steps under each other, and back |
+| `o` / `M` / `J` | open the ticket in Jira / its MR / go to it in the Jira tab |
+| `p` | hold automatic steps, or let them start again |
+| `d` | show finished and closed tickets too |
+
+What a step asks, its failures and the steps waiting for your OK are in the
+Inbox as `flow` items: `enter` goes to the session, `c` approves the next step or
+tries a failed one again. A session that stops without a report counts as asking.
+
+| Step | |
+|---|---|
+| `prompt` | What the session starts with; `{key}` is the ticket, `{brief}` the file its description was exported to |
+| `start` | `manual` (default): you start it with `c`. `ask`: once the step before is done, the Inbox asks for your OK. `auto`: it starts on its own then |
+| `posts` | What goes to Jira, GitLab and Teams: `ask` (default) shows you the exact text first, `never` posts nothing, `auto` posts by itself |
+| `when` | Like `match`; the step is skipped on tickets that don't fit |
+| `permission_mode` | Claude's `--permission-mode`, yours by default |
+
+A workflow can also set `dir` (where every step runs, else you pick a repo for
+the first one and the rest follow it), `profile` (a Claude profile by name) and
+`launcher`, a command that runs in `claude`'s place and gets its arguments, e.g.
+`["scripts/start.sh", "bot-1"]` in `dir`.
+
+**Automatic steps** are started by the background watcher, one at a time. They
+wait while `max_running` tickets of the workflow have a step running (default 1),
+while plan usage is at `max_usage` percent or more (default 80; 100 turns the
+check off), and while a ticket in Jira is closed or someone else's. A question or
+a failure always stops the ticket, and nothing is retried by itself. `tab` on a
+ticket's steps in the `c` chooser makes every step of that ticket ask first, and
+`claudia ctl flow pause` holds all automatic starts until `resume`.
+
+`"queue": "<JQL>"` lists the tickets waiting to be taken. With a first step
+that's `auto`, the workflow also takes tickets from it by itself, as long as fewer than `max_running` are
+unfinished. A step that can't tell which repo it belongs in asks you.
+
+A process that runs elsewhere, say a bot with a queue of its own, plugs in with
+`"status": ["my-status"]`: a command, found next to the workflow files or on
+PATH, that claudia runs every minute and that prints where each ticket stands:
+
+```json
+[{"ticket": "ABC-12", "step": "review", "state": "waiting", "ask": "Merge it?", "url": "https://…", "since": "2026-12-01T10:00:00Z"}]
+```
+
+`state` is `running`, `waiting`, `done` or `failed`; `ask`, `url` and `since` are
+optional. Its questions reach the Inbox the same way, and `c` drafts your answer.
+One meant for someone else names them in `who`: it shows in Flows and stays out
+of your Inbox.
+
+Posts are signed "Written by Claude, reviewed by &lt;you&gt;", or "not reviewed by a
+person" when the step posts by itself. `"mark": false` leaves that out, and
+`"mark": {"reviewed": "…{name}…", "unreviewed": "…"}` words it your way. `posts`
+and `mark` are instructions to Claude, not a lock; for that, use
+`permission_mode` or Claude's own deny rules.
 
 ## Everywhere
 
