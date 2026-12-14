@@ -151,6 +151,17 @@ func TestLedger(t *testing.T) {
 		t.Errorf("epics by cost %+v", epics)
 	}
 
+	// Costs add up the parents, and a parent loop ends.
+	up := map[string]string{"ABC-1": "ABC-2", "ABC-2": "ABC-100", "ABC-100": "ABC-1"}
+	sum := again.Rollup(func(k string) string { return up[k] })
+	one, two := again.Ticket("ABC-1"), again.Ticket("ABC-2")
+	if sum["ABC-100"].USD != one.USD+two.USD || sum["ABC-100"].Sessions != one.Sessions+two.Sessions || sum["ABC-100"].Ticket != "ABC-100" {
+		t.Errorf("rolled up %+v", sum["ABC-100"])
+	}
+	if _, ok := sum[""]; ok {
+		t.Error("sessions on no ticket roll up to nothing")
+	}
+
 	var none *Ledger
 	if none.Sessions("ABC-1") != nil || none.Ticket("ABC-1").Sessions != 0 {
 		t.Error("nil ledger")

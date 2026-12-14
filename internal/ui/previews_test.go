@@ -58,6 +58,11 @@ func TestWritePreviews(t *testing.T) {
 			return slices.IndexFunc(m.vis.jira, func(r jrow) bool { return r.issue.Key == "ABC-412" })
 		}},
 		{"usage.svg", vUsage, func(*Model) int { return 0 }},
+		{"epics.svg", vUsage, func(m *Model) int {
+			m.listPrefs.Layout = map[string]int{usageLayoutKey: 1}
+			m.refilter()
+			return 0
+		}},
 	}
 	for _, s := range shots {
 		m.switchView(s.v)
@@ -93,6 +98,7 @@ func demoModel(t *testing.T) *Model {
 
 	m.gl = demoGitlab(now)
 	m.jira = demoJira(now)
+	m.pastTickets = map[string]pastTicket{"ABC-371": {Issue: atlassian.Issue{Key: "ABC-371", Summary: "Refund requests API", Status: "Done", Category: "done", Parent: "ABC-380"}, At: now}}
 	m.conf = atlassian.ConfluenceSnapshot{
 		Mentions: []atlassian.Page{{
 			ID: "981", Title: "Q4 payments architecture", Space: "ENG", URL: "https://acme.atlassian.net/wiki/spaces/ENG/pages/981",
@@ -122,8 +128,30 @@ func demoModel(t *testing.T) *Model {
 	m.fetchedAt[srcGitlab] = now.Add(-2 * time.Minute)
 	m.fetchedAt[srcJira] = now.Add(-2 * time.Minute)
 	m.fetchedAt[srcConfluence] = now.Add(-2 * time.Minute)
+	m.ledger = demoLedger(now)
 	m.reindex()
 	return m
+}
+
+// demoLedger has the sprint's sessions, and ABC-371 from an earlier sprint.
+func demoLedger(now time.Time) *claude.Ledger {
+	l := claude.OpenLedger()
+	cost := func(id, ticket string, days, out, read int) claude.SessionCost {
+		return claude.SessionCost{ID: id, Ticket: ticket, Profile: "work", Last: now.AddDate(0, 0, -days),
+			Models: map[string]claude.Tokens{"claude-opus-5-5": {Output: out, Read: read}, "claude-haiku-5-5": {Output: out / 2}}}
+	}
+	l.Merge([]claude.SessionCost{
+		cost("7c1e4b2a-5d3f-4e8a-9b61-2f0c8d4a7e19", "ABC-412", 0, 420_000, 31_000_000),
+		cost("demo-415", "ABC-415", 1, 60_000, 4_000_000),
+		cost("demo-398", "ABC-398", 3, 120_000, 9_000_000),
+		cost("demo-371", "ABC-371", 20, 510_000, 38_000_000),
+		cost("4e2d9a1b-7c3f-4b5e-a6d8-9f0e1c2b3a4d", "ABC-401", 0, 260_000, 18_000_000),
+		cost("demo-401", "ABC-401", 2, 90_000, 5_000_000),
+		cost("demo-403", "ABC-403", 4, 60_000, 4_000_000),
+		cost("demo-377", "ABC-377", 8, 80_000, 6_000_000),
+		cost("demo-loose", "", 1, 50_000, 3_000_000),
+	})
+	return l
 }
 
 func writeLimits(t *testing.T, p claude.Profile, now time.Time) {

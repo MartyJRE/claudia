@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -192,6 +193,40 @@ func TestFetchJira(t *testing.T) {
 	}
 	if s.FetchedAt.IsZero() {
 		t.Error("fetched at")
+	}
+}
+
+func TestIssues(t *testing.T) {
+	var sizes []int
+	c, srv := newFakeJira(t, map[string]func(http.ResponseWriter, *http.Request){
+		"/rest/api/3/issue/bulkfetch": func(w http.ResponseWriter, r *http.Request) {
+			io.WriteString(w, `{"issues":[{"key":"PAY-2","fields":{"summary":"Refund","status":{"name":"Done","statusCategory":{"key":"done"}},
+				"issuetype":{"name":"Subtask","hierarchyLevel":-1},"parent":{"key":"PAY-1","fields":{"summary":"Refunds"}}}}],"issueErrors":[]}`)
+		},
+	})
+	keys := make([]string, 101)
+	for i := range keys {
+		keys[i] = fmt.Sprintf("PAY-%d", i)
+	}
+	got, err := c.Issues(keys)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if is := got[0]; is.Key != "PAY-2" || is.Summary != "Refund" || is.Category != "done" || is.Level != -1 || is.Parent != "PAY-1" || is.Mine {
+		t.Errorf("issue %+v", is)
+	}
+	for _, p := range srv.posts {
+		sizes = append(sizes, strings.Count(p, `"PAY-`))
+	}
+	if !slices.Equal(sizes, []int{100, 1}) {
+		t.Errorf("asked for %v at a time", sizes)
+	}
+	if got, err := c.Issues(nil); got != nil || err != nil {
+		t.Errorf("nothing to ask: %v %v", got, err)
+	}
+	c, _ = newFakeJira(t, nil)
+	if _, err := c.Issues([]string{"PAY-1"}); err == nil {
+		t.Error("a failed lookup")
 	}
 }
 

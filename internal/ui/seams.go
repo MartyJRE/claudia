@@ -53,6 +53,7 @@ var (
 	createRepo  = repos.Create
 
 	fetchJira       = (*atlassian.Client).FetchJira
+	fetchTickets    = (*atlassian.Client).Issues
 	fetchConfluence = (*atlassian.Client).FetchConfluence
 	exportJiraBrief = (*atlassian.Client).ExportBrief
 	jiraTransitions = (*atlassian.Client).Transitions

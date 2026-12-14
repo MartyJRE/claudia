@@ -21,6 +21,7 @@ var jiraCols = []col{
 	{"STATUS", 22, 0},
 	{"ASSIGNEE", 16, 0},
 	{"MR", 12, 100},
+	{"COST", 9, 120},
 	{"CLAUDE", 8, 0},
 }
 
@@ -219,7 +220,7 @@ func (m *Model) jiraCells(i int, sel bool) []string {
 	}
 	is := r.issue
 	if r.context {
-		return []string{m.jiraKeyCell(r), m.jiraSummaryCell(r, sel), sDim.Render(typeName(is.Type)), sDim.Render(is.Status)}
+		return []string{m.jiraKeyCell(r), m.jiraSummaryCell(r, sel), sDim.Render(typeName(is.Type)), sDim.Render(is.Status), "", "", m.issueCost(is.Key)}
 	}
 	return []string{
 		m.jiraKeyCell(r),
@@ -228,8 +229,18 @@ func (m *Model) jiraCells(i int, sel bool) []string {
 		statusText(is),
 		sDim.Render(is.Assignee),
 		m.issueMRs(is.Key),
+		m.issueCost(is.Key),
 		m.issueSessions(is.Key),
 	}
+}
+
+// issueCost is what the ticket and everything under it cost, past sprints too.
+func (m *Model) issueCost(key string) string {
+	c, ok := m.rolled[key]
+	if !ok {
+		return ""
+	}
+	return costText(c.USD, c.Unknown)
 }
 
 func (m *Model) issueMRs(key string) string {
@@ -293,6 +304,9 @@ func (m *Model) detailJira() string {
 			p += sDim.Render(" " + pi.Summary)
 		}
 		meta = append(meta, p)
+	}
+	if c := m.costMeta(is.Key); c != "" {
+		meta = append(meta, c)
 	}
 	lines = append(lines, strings.Join(meta, sDim.Render("  ·  ")))
 	if mrs := m.ix.TicketMRs[is.Key]; len(mrs) > 0 {

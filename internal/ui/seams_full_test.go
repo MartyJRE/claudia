@@ -40,6 +40,7 @@ func stubOS() {
 	createRepo = func(repos.New) error { panic("repos.Create not faked") }
 
 	fetchJira = func(*atlassian.Client) (atlassian.JiraSnapshot, error) { panic("FetchJira not faked") }
+	fetchTickets = func(*atlassian.Client, []string) ([]atlassian.Issue, error) { panic("Issues not faked") }
 	fetchConfluence = func(*atlassian.Client) (atlassian.ConfluenceSnapshot, error) { panic("FetchConfluence not faked") }
 	exportJiraBrief = func(*atlassian.Client, string, string) (string, error) { panic("ExportBrief not faked") }
 	jiraTransitions = func(*atlassian.Client, string) ([]atlassian.Transition, error) { panic("Transitions not faked") }
