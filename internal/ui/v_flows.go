@@ -212,7 +212,7 @@ func (m *Model) clock() float64 {
 	return float64(m.frame) * 0.12
 }
 
-var stageColor = map[string]rgb{flow.Done: cGreen, flow.Running: cBlue, flow.Waiting: cYellow, flow.Approve: cYellow, flow.Failed: cRed, flow.Todo: cDim, flow.Skipped: cDim}
+var stageColor = map[string]rgb{flow.Done: cGreen, flow.Running: cBlue, flow.Waiting: cYellow, flow.Approve: cYellow, flow.Failed: cRed, flow.Todo: cDim, flow.Skipped: cDim, flow.Elsewhere: cDim}
 
 // lit is the state's colour, breathing while the step runs or needs you.
 func (m *Model) lit(state string) rgb {
@@ -264,6 +264,8 @@ func stageTime(g flow.Stage) string {
 		return spanText(g.Run.Finished.Sub(g.Run.Started))
 	case flow.Waiting, flow.Approve:
 		return "your turn"
+	case flow.Elsewhere:
+		return "waiting"
 	case flow.Skipped:
 		return "skipped"
 	}
@@ -293,6 +295,8 @@ func (m *Model) statusPill(c *canvas, x, y, w int, r flowRow) {
 		text = g.Step.Name + " asks"
 	case g.State == flow.Failed:
 		text = g.Step.Name + " failed"
+	case g.State == flow.Elsewhere:
+		text = g.Step.Name + " waits"
 	case g.State == flow.Running:
 		text = m.spin() + " " + g.Step.Name + " " + stageTime(g)
 	default:
@@ -650,7 +654,7 @@ func (m *Model) drawActivity(c *canvas, x, y, w, h int, r flowRow) {
 	}
 	row, last := y+2, y+h-3
 	for _, s := range r.p.Stages {
-		show := s.State == flow.Done || s.State == flow.Failed || s.State == flow.Waiting || s.State == flow.Running
+		show := s.State == flow.Done || s.State == flow.Failed || s.State == flow.Waiting || s.State == flow.Elsewhere || s.State == flow.Running
 		if !show || row > last-1 || g.State == flow.Running && found && sess.needsYou() {
 			continue
 		}

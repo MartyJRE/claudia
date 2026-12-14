@@ -226,6 +226,10 @@ func TestReports(t *testing.T) {
 	if g := p.At(); g.State != Waiting || g.Run.ID != r.ID || g.Run.Session != "s1" || g.URL != "u" {
 		t.Errorf("a newer report wins, keeping the session: %+v", g)
 	}
+	st.Report[0].Who = "Michal"
+	if p = st.Progress(f, Ticket{Key: "ABC-1", Known: true}); p.NeedsYou() || p.At().State != Elsewhere || p.At().Run.Text != "waits for Michal: gate 1" {
+		t.Errorf("someone else's question isn't yours: %+v", p.At())
+	}
 	st.Report[0].Since = now.Add(-time.Minute)
 	if g := st.Progress(f, Ticket{Key: "ABC-1", Known: true}).At(); g.State != Running {
 		t.Errorf("an older one doesn't: %+v", g)

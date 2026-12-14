@@ -292,6 +292,15 @@ func TestFlowReportedInboxShell(t *testing.T) {
 	if m.openFlowItem(it); !strings.Contains(m.flash, "isn't around") {
 		t.Errorf("flash %q", m.flash)
 	}
+	m.flows.Report[0].Who = "Michal"
+	m.refilter()
+	if slices.ContainsFunc(m.vis.inbox, func(it inboxItem) bool { return it.kind == kFlow }) {
+		t.Error("a question to someone else is in my inbox")
+	}
+	m.width, m.height = 200, 50
+	m.switchView(vFlows)
+	containsAllShell(t, "flows", screenShell(m), "gate waits", "waits for Michal: approve?", "0 waiting on you")
+	m.flows.Report[0].Who = ""
 	m.flows.Report[0].State = flow.Failed
 	m.refilter()
 	if _, cmd := m.claudeForFlow(flowItemShell(t, m)); cmd == nil {

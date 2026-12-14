@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -12,6 +13,8 @@ const (
 	Todo    = "todo"
 	Approve = "approve" // the step before is done, and this one asks first
 	Skipped = "skipped"
+	// Elsewhere is a question to someone other than you, from a status command.
+	Elsewhere = "elsewhere"
 )
 
 // Reported is a run's state from a flow's status command.
@@ -21,6 +24,7 @@ type Reported struct {
 	Step   string    `json:"step"`
 	State  string    `json:"state"`
 	Ask    string    `json:"ask"`
+	Who    string    `json:"who"` // who it waits for, when that's not you
 	URL    string    `json:"url"`
 	Since  time.Time `json:"since"`
 }
@@ -80,6 +84,9 @@ func (s State) Progress(f Flow, t Ticket) Progress {
 // report puts in what the status command says, which wins over a run of
 // claudia's unless that run is newer.
 func (p *Progress) report(r Reported) {
+	if r.State == Waiting && r.Who != "" {
+		r.State, r.Ask = Elsewhere, strings.TrimSuffix("waits for "+r.Who+": "+r.Ask, ": ")
+	}
 	run := Run{Ticket: r.Ticket, Flow: r.Flow, Step: r.Step, State: r.State, Text: r.Ask, Started: r.Since, Updated: r.Since}
 	if r.State == Done || r.State == Failed {
 		run.Finished = r.Since

@@ -120,6 +120,8 @@ func stageText(g flow.Stage) string {
 		return "done: " + oneLine(g.Run.Text)
 	case flow.Skipped:
 		return "skipped on this ticket"
+	case flow.Elsewhere:
+		return oneLine(g.Run.Text)
 	}
 	return startText[g.Step.Start]
 }
@@ -297,7 +299,7 @@ func (m *Model) claudeForFlow(it inboxItem) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-var stageGlyph = map[string]string{flow.Done: "✓", flow.Running: "●", flow.Waiting: "◆", flow.Approve: "◆", flow.Failed: "✗", flow.Todo: "○", flow.Skipped: "·"}
+var stageGlyph = map[string]string{flow.Done: "✓", flow.Running: "●", flow.Waiting: "◆", flow.Approve: "◆", flow.Failed: "✗", flow.Todo: "○", flow.Skipped: "·", flow.Elsewhere: "⧗"}
 
 func stageStyle(state string) lipgloss.Style {
 	switch state {

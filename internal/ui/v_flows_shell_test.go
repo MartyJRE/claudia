@@ -154,6 +154,7 @@ func TestFlowsFitShell(t *testing.T) {
 		_ = os.WriteFile(flow.Dir()+"/other.json", []byte(body), 0o600)
 		m.checkFlows()
 		m.flows.Report = []flow.Reported{{Flow: "other", Ticket: "ABC-3", Step: "surprise", State: flow.Waiting, Ask: "ok?"}}
+		m.flows.Report = append(m.flows.Report, flow.Reported{Flow: "other", Ticket: "ABC-3", Step: "gate", State: flow.Waiting, Who: "Michal", Ask: "merge?"})
 		m.flowErrs = map[string]string{"hot": "a queue with a mistake"}
 		for _, anim := range []*bool{nil, &still} {
 			withConfig(t, func(c *config.Config) { c.AnimationsRaw = anim })

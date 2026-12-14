@@ -252,6 +252,8 @@ PATH, that claudia runs every minute and that prints where each ticket stands:
 
 `state` is `running`, `waiting`, `done` or `failed`; `ask`, `url` and `since` are
 optional. Its questions reach the Inbox the same way, and `c` drafts your answer.
+One meant for someone else names them in `who`: it shows in Flows and stays out
+of your Inbox.
 
 Posts are signed "Written by Claude, reviewed by &lt;you&gt;", or "not reviewed by a
 person" when the step posts by itself. `"mark": false` leaves that out, and
