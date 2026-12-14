@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/MartyJRE/claudia/internal/atlassian"
 	"github.com/MartyJRE/claudia/internal/claude"
 )
 
@@ -35,6 +36,7 @@ func (m *Model) updateLedger() {
 		}
 	}
 	m.costs = ticketCosts(m.ledger)
+	m.rolled = m.ledger.Rollup(m.parentOf)
 }
 
 func ticketCosts(l *claude.Ledger) map[string]claude.TicketCost {
@@ -93,12 +95,12 @@ func (m *Model) costRows() []costRow {
 	if !m.usageByTicket() {
 		return nil
 	}
-	parent := map[string]string{}
-	for k, is := range m.ix.Issues {
-		parent[k] = is.Parent
+	epic := map[string]string{}
+	for _, t := range m.ledger.Tickets() {
+		epic[t.Ticket] = m.epicOf(t.Ticket)
 	}
 	var out []costRow
-	for _, e := range m.ledger.Epics(parent) {
+	for _, e := range m.ledger.Epics(epic) {
 		out = append(out, costRow{epic: true, cost: e.TicketCost, models: modelRows(e.Models)})
 		for _, t := range e.Tickets {
 			out = append(out, costRow{cost: t, models: modelRows(t.Models)})
@@ -110,6 +112,7 @@ func (m *Model) costRows() []costRow {
 var costCols = []col{
 	{"TICKET", 22, 0},
 	{"SUMMARY", 36, 110},
+	{"STATUS", 18, 130},
 	{"SESSIONS", 8, 0},
 	{"LAST", 10, 0},
 	{"TOKENS", 8, 100},
@@ -117,16 +120,18 @@ var costCols = []col{
 	{"", 0, 0},
 }
 
-func (m *Model) issueSummary(key string) string {
-	if is, ok := m.ix.Issues[key]; ok {
-		return is.Summary
+// costIssue is what's known of a ledger row's ticket, from its children's
+// parent fields at worst.
+func (m *Model) costIssue(key string) atlassian.Issue {
+	if is, ok := m.issue(key); ok || key == "" {
+		return is
 	}
 	for _, is := range m.ix.Issues {
 		if is.Parent == key && is.ParentSummary != "" {
-			return is.ParentSummary
+			return atlassian.Issue{Key: key, Summary: is.ParentSummary, Status: is.ParentStatus, Category: is.ParentCategory}
 		}
 	}
-	return ""
+	return atlassian.Issue{}
 }
 
 func (m *Model) listCosts(h int) string {
@@ -159,9 +164,10 @@ func (m *Model) costCells(barW int) func(int, bool) []string {
 		default:
 			key = "  " + key
 		}
-		summary := sText.Render(m.issueSummary(r.cost.Ticket))
+		is := m.costIssue(r.cost.Ticket)
+		summary := sText.Render(is.Summary)
 		if r.epic {
-			summary = sBold.Render(m.issueSummary(r.cost.Ticket))
+			summary = sBold.Render(is.Summary)
 		}
 		bar := ""
 		if p := peak[r.epic]; p > 0 {
@@ -174,6 +180,7 @@ func (m *Model) costCells(barW int) func(int, bool) []string {
 		return []string{
 			st.Render(key),
 			summary,
+			statusText(is),
 			sDim.Render(fmt.Sprint(r.cost.Sessions)),
 			sDim.Render(last),
 			sDim.Render(tokens(r.cost.Tokens)),
@@ -191,7 +198,7 @@ func (m *Model) detailCost() string {
 	}
 	r := m.vis.costRows[c]
 	key := r.cost.Ticket
-	title := sTicket.Render(key) + " " + sBold.Render(m.issueSummary(key))
+	title := sTicket.Render(key) + " " + sBold.Render(m.costIssue(key).Summary)
 	switch {
 	case r.epic && key == "":
 		title = sBold.Render("no epic")
@@ -230,6 +237,21 @@ func (m *Model) detailCost() string {
 			sText.Render(name), sDim.Render(s.Profile), strings.Join(fams, sDim.Render(", "))))
 	}
 	return m.panel(lines)
+}
+
+// costMeta is a ticket's cost for its detail line, what's under it included,
+// and its epic's.
+func (m *Model) costMeta(key string) string {
+	var parts []string
+	if c, ok := m.rolled[key]; ok {
+		parts = append(parts, sDim.Render("cost ")+costText(c.USD, c.Unknown)+sDim.Render(fmt.Sprintf(" in %d sessions", c.Sessions)))
+	}
+	if e := m.epicOf(key); e != key {
+		if c, ok := m.rolled[e]; ok {
+			parts = append(parts, sDim.Render("epic ")+costText(c.USD, c.Unknown))
+		}
+	}
+	return strings.Join(parts, sDim.Render(", "))
 }
 
 func costText(usd float64, unknown bool) string {

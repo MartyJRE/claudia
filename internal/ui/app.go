@@ -166,6 +166,9 @@ type Model struct {
 	usageAt       time.Time
 	ledger        *claude.Ledger
 	costs         map[string]claude.TicketCost
+	rolled        map[string]claude.TicketCost // costs with what's under each ticket
+	pastTickets   map[string]pastTicket        // looked up, see lookupTickets
+	ticketsBusy   bool
 	jiraPrefs     jiraPrefs
 	boardPrefs    boardPrefs
 	boardFocus    bool            // stepped into the Board: h/l move columns, not tabs
@@ -322,6 +325,7 @@ func (m *Model) refreshAll() tea.Cmd {
 
 func (m *Model) reindex() {
 	m.ix = buildIndex(m.sessions, m.gl, m.jira, m.links)
+	m.rolled = m.ledger.Rollup(m.parentOf)
 	m.refilter()
 }
 
@@ -373,7 +377,12 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.src == srcTeams {
 			return m, m.lookupPostMRs()
 		}
+		if msg.src == srcJira && msg.err == nil {
+			return m, m.lookupTickets()
+		}
 		return m, nil
+	case ticketsMsg:
+		return m, m.applyTickets(msg)
 	case postMRsMsg:
 		m.applyPostMRs(msg)
 		m.refilter()
@@ -430,7 +439,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.usageAt = time.Now()
 		m.updateLedger()
 		m.refilter()
-		return m, nil
+		return m, m.lookupTickets()
 	case imagesMsg:
 		return m, m.openImages(msg)
 	case startMsg:

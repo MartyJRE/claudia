@@ -294,12 +294,29 @@ func (l *Ledger) Tickets() []TicketCost {
 	return out
 }
 
-// Epics groups the tickets under their epics, parent[ticket] naming each one's;
+// Rollup totals every ticket with all that's under it, following parent up; ""
+// is a ticket without one.
+func (l *Ledger) Rollup(parent func(ticket string) string) map[string]TicketCost {
+	out := map[string]TicketCost{}
+	for _, t := range l.Tickets() {
+		seen := map[string]bool{}
+		for key := t.Ticket; key != "" && !seen[key]; key = parent(key) {
+			seen[key] = true
+			sum := out[key]
+			sum.Ticket = key
+			sum.add(t)
+			out[key] = sum
+		}
+	}
+	return out
+}
+
+// Epics groups the tickets under their epics, epic[ticket] naming each one's;
 // the costliest epic comes first and tickets without one come last.
-func (l *Ledger) Epics(parent map[string]string) []EpicCost {
+func (l *Ledger) Epics(epic map[string]string) []EpicCost {
 	by := map[string]*EpicCost{}
 	for _, t := range l.Tickets() {
-		key := parent[t.Ticket]
+		key := epic[t.Ticket]
 		e := by[key]
 		if e == nil {
 			e = &EpicCost{Epic: key, TicketCost: TicketCost{Ticket: key}}

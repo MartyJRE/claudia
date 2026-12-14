@@ -159,6 +159,7 @@ func (m *Model) loadCaches() {
 		m.fetchedAt[srcTeams] = m.teams.FetchedAt
 	}
 	state.Load(postMRsFile, &m.postMRs)
+	state.Load(ticketsFile, &m.pastTickets)
 }
 
 func (m *Model) stale(src source) bool {

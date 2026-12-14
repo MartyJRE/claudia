@@ -130,7 +130,7 @@ Jira. `a` shows the team's sprint, and `f` steps through the coming sprints.
 
 <img src="assets/mrs.svg" width="860" alt="My MRs: open ones, then recently merged">
 
-**Jira**, your sprint as sprint › epic › story:
+**Jira**, your sprint as sprint › epic › story, with what each cost so far:
 
 <img src="assets/jira.svg" width="860" alt="Jira: the sprint as a tree of epics and stories">
 
@@ -139,7 +139,16 @@ Jira. `a` shows the team's sprint, and `f` steps through the coming sprints.
 <img src="assets/usage.svg" width="860" alt="Usage: tokens and cost per day, bars split by model">
 
 `v` switches Usage to cost per ticket, grouped under epics, with sessions on no
-ticket last. It comes from a cost ledger in the state dir: every session's
+ticket last:
+
+<img src="assets/epics.svg" width="860" alt="Usage by ticket: each epic's total and its stories with status and cost">
+
+An epic's total has everything under it, subtasks and past sprints too; tickets
+that left the sprint are looked up in Jira. The Jira view's COST column shows the
+same epic totals, and a story's cost there includes its subtasks. Both count only
+the sessions on this machine, not your teammates'.
+
+The numbers come from a cost ledger in the state dir: every session's
 tokens and cost (its subagents included) are added as transcripts are read, and
 kept after Claude Code deletes old transcripts. The first scan reads every
 transcript on disk. A session counts toward the ticket claudia knows it by (set

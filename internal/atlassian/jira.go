@@ -3,6 +3,7 @@ package atlassian
 import (
 	"encoding/json"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -137,6 +138,37 @@ func (c *Client) sprintField() string {
 	return c.sprintID
 }
 
+func (r rawIssue) issue(sf, me string) Issue {
+	i := Issue{
+		Key:      r.Key,
+		Summary:  r.Fields.Summary,
+		Status:   r.Fields.Status.Name,
+		Category: r.Fields.Status.Category.Key,
+		Type:     r.Fields.IssueType.Name,
+		Priority: r.Fields.Priority.Name,
+		Level:    r.Fields.IssueType.Level,
+	}
+	if raw, ok := r.Raw[sf]; ok && sf != "" {
+		var ss []Sprint
+		if json.Unmarshal(raw, &ss) == nil {
+			i.Sprint = currentSprint(ss)
+		}
+	}
+	if a := r.Fields.Assignee; a != nil {
+		i.Assignee = a.DisplayName
+		i.Mine = a.AccountID == me
+	}
+	if p := r.Fields.Parent; p != nil {
+		i.Parent = p.Key
+		i.ParentSummary = p.Fields.Summary
+		i.ParentType = p.Fields.IssueType.Name
+		i.ParentStatus = p.Fields.Status.Name
+		i.ParentCategory = p.Fields.Status.Category.Key
+	}
+	i.Updated, _ = time.Parse("2006-01-02T15:04:05.000-0700", r.Fields.Updated)
+	return i
+}
+
 func (c *Client) search(jql string, me string) ([]Issue, error) {
 	var out []Issue
 	next := ""
@@ -158,40 +190,34 @@ func (c *Client) search(jql string, me string) ([]Issue, error) {
 			return nil, err
 		}
 		for _, r := range res.Issues {
-			i := Issue{
-				Key:      r.Key,
-				Summary:  r.Fields.Summary,
-				Status:   r.Fields.Status.Name,
-				Category: r.Fields.Status.Category.Key,
-				Type:     r.Fields.IssueType.Name,
-				Priority: r.Fields.Priority.Name,
-				Level:    r.Fields.IssueType.Level,
-			}
-			if raw, ok := r.Raw[sf]; ok && sf != "" {
-				var ss []Sprint
-				if json.Unmarshal(raw, &ss) == nil {
-					i.Sprint = currentSprint(ss)
-				}
-			}
-			if a := r.Fields.Assignee; a != nil {
-				i.Assignee = a.DisplayName
-				i.Mine = a.AccountID == me
-			}
-			if p := r.Fields.Parent; p != nil {
-				i.Parent = p.Key
-				i.ParentSummary = p.Fields.Summary
-				i.ParentType = p.Fields.IssueType.Name
-				i.ParentStatus = p.Fields.Status.Name
-				i.ParentCategory = p.Fields.Status.Category.Key
-			}
-			i.Updated, _ = time.Parse("2006-01-02T15:04:05.000-0700", r.Fields.Updated)
-			out = append(out, i)
+			out = append(out, r.issue(sf, me))
 		}
 		if res.NextPageToken == "" || len(out) >= 300 {
 			return out, nil
 		}
 		next = res.NextPageToken
 	}
+}
+
+const bulkLimit = 100 // what Jira takes in one bulkfetch
+
+// Issues reads the issues with these keys. Keys Jira doesn't know, or you can't
+// see, are left out, where a "key in (…)" search would fail as a whole.
+func (c *Client) Issues(keys []string) ([]Issue, error) {
+	var out []Issue
+	for part := range slices.Chunk(keys, bulkLimit) {
+		var res struct {
+			Issues []rawIssue `json:"issues"`
+		}
+		body := map[string]any{"issueIdsOrKeys": part, "fields": []string{"summary", "status", "issuetype", "parent"}}
+		if err := c.do("POST", "/rest/api/3/issue/bulkfetch", nil, body, &res); err != nil {
+			return nil, err
+		}
+		for _, r := range res.Issues {
+			out = append(out, r.issue("", ""))
+		}
+	}
+	return out, nil
 }
 
 func (c *Client) Me() (string, error) {
