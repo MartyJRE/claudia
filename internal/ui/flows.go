@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -45,7 +46,15 @@ func (m *Model) loadFlows() {
 	}
 	if s, err := m.flowDB(); err == nil {
 		m.flows = s.State()
-		m.flows.Report = flow.LoadReports().All(flow.All())
+		rep := flow.LoadReports()
+		m.flows.Report = rep.All(flow.All())
+		m.flowUse, m.flowErrs = map[string]float64{}, map[string]string{}
+		for _, f := range flow.All() {
+			m.flowUse[f.ID] = m.flowUsage(f)
+			if e := cmp.Or(rep.Errs[f.ID], m.jira.QueueErrs[f.ID]); e != "" {
+				m.flowErrs[f.ID] = oneLine(e)
+			}
+		}
 	}
 }
 

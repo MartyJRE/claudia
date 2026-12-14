@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/MartyJRE/claudia/internal/claude"
+	"github.com/MartyJRE/claudia/internal/flow"
 )
 
 type frameMsg time.Time
@@ -125,6 +126,8 @@ func (m *Model) animates() bool {
 		return m.vault != nil && m.vaultNotes == nil
 	case vUsage:
 		return !m.usageLoaded
+	case vFlows:
+		return slices.ContainsFunc(m.vis.flows, func(r flowRow) bool { return r.p.NeedsYou() || r.p.At().State == flow.Running })
 	}
 	return false
 }

@@ -99,7 +99,7 @@ var Fields = []Field{
 	{Key: "workers", Group: "UI", Label: "workers", Kind: KindString, Env: "CLAUDIA_WORKERS",
 		Default: "hidden", Help: "claudia's own background claude runs (brief, summaries) in the Sessions tab: hidden, top or bottom"},
 	{Key: "tabs", Group: "UI", Label: "tabs", Kind: KindJSON,
-		Default: "all but Board", Help: "the tabs shown, in order: Inbox, Board, Sessions, Review, My MRs, Jira, Mentions, Confluence, Notes, Usage, Standup",
+		Default: "all but Board; Flows once there's a workflow", Help: "the tabs shown, in order: Inbox, Board, Sessions, Review, My MRs, Jira, Mentions, Confluence, Notes, Usage, Standup, Flows",
 		Example: `["Inbox", "Sessions", "Review", "My MRs", "Jira", "Usage"]`},
 	{Key: "keys", Group: "UI", Label: "keys", Kind: KindJSON,
 		Help: "rebinds actions to a key or a list of keys; claudia keys lists the actions", Example: `{"sessions.close": "ctrl+w"}`},

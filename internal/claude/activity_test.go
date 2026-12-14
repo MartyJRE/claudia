@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,4 +84,17 @@ func TestActivity(t *testing.T) {
 	want("sidechains don't count", "running", "make")
 	feedLines(t, tr, `{"type":"assistant","message":{"model":"claude-opus-5-5","content":"plain"}}`+"\n", `{"type":"user","message":{}}`+"\n")
 	want("odd content changes nothing", "running", "make")
+}
+
+func TestRecentAndSpent(t *testing.T) {
+	tr := &Transcript{ID: "s", Path: filepath.Join(t.TempDir(), "s.jsonl")}
+	for i := range 25 {
+		feedLines(t, tr, fmt.Sprintf(`{"type":"assistant","timestamp":"2026-12-01T10:%02d:00Z","requestId":"a%d","message":{"model":"m","usage":{"output_tokens":10},"content":[{"type":"tool_use","id":"t%d","name":"Bash","input":{"command":"run %d"}}]}}`, i/2, i, i, i)+"\n")
+	}
+	if n := len(tr.Recent); n != recentCalls || tr.Recent[n-1].Detail != "run 24" || tr.Recent[0].Detail != "run 5" || tr.Recent[n-1].At.Minute() != 12 {
+		t.Errorf("%d calls: %+v", n, tr.Recent)
+	}
+	if n := len(tr.Spent); n != 13 || tr.Spent[0].Output != 20 || tr.Spent[12].Output != 10 {
+		t.Errorf("%+v", tr.Spent)
+	}
 }

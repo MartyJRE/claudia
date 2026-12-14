@@ -55,24 +55,26 @@ const (
 	vUsage
 	vStandup
 	vBoard
+	vFlows
 	nViews
 )
 
-var viewNames = [nViews]string{"Inbox", "Sessions", "Review", "My MRs", "Jira", "Mentions", "Confluence", "Notes", "Usage", "Standup", "Board"}
+var viewNames = [nViews]string{"Inbox", "Sessions", "Review", "My MRs", "Jira", "Mentions", "Confluence", "Notes", "Usage", "Standup", "Board", "Flows"}
 
 // tabs are the views shown, in the order config's tabs lists them; all but the
-// Board when it lists none.
+// Board when it lists none. Flows needs a workflow.
 func tabs() []view {
 	var out []view
+	noFlows := len(flow.All()) == 0
 	for _, t := range getConfig().Tabs {
 		i := slices.IndexFunc(viewNames[:], func(n string) bool { return strings.EqualFold(n, strings.TrimSpace(t)) })
-		if i >= 0 && !slices.Contains(out, view(i)) {
+		if i >= 0 && !slices.Contains(out, view(i)) && !(view(i) == vFlows && noFlows) {
 			out = append(out, view(i))
 		}
 	}
 	if len(out) == 0 {
 		for v := view(0); v < nViews; v++ {
-			if v != vBoard {
+			if v != vBoard && !(v == vFlows && noFlows) {
 				out = append(out, v)
 			}
 		}
@@ -187,6 +189,10 @@ type Model struct {
 	boardNeeds    int // cards that need you, for the tab's badge
 	flowStore     *flow.Store
 	flows         flow.State
+	flowUse       map[string]float64 // plan usage by workflow, -1 unknown
+	flowErrs      map[string]string  // what's wrong with a workflow's queue or status
+	flowOpen      bool               // the cockpit: one ticket's steps
+	flowsDone     bool               // finished tickets too
 	standup       standup.Points
 	standupBusy   bool
 	sessLoaded    bool
@@ -543,6 +549,10 @@ func (m *Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return mm, cmd
 		}
 	}
+	if m.view == vFlows && m.flowOpen && k == "esc" {
+		m.flowOpen = false
+		return m, nil
+	}
 	if m.view == vBoard {
 		if mm, cmd, done := m.boardNav(k); done {
 			return mm, cmd
@@ -621,6 +631,8 @@ func (m *Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.keyInbox(k)
 	case vBoard:
 		return m.keyBoard(k)
+	case vFlows:
+		return m.keyFlows(k)
 	case vUsage:
 		return m.keyUsage(k)
 	case vStandup:
@@ -701,6 +713,8 @@ func (m *Model) viewList(h int) string {
 		return m.listInbox(h)
 	case vBoard:
 		return m.listBoard(h)
+	case vFlows:
+		return m.listFlows(h)
 	case vSessions:
 		return m.listSessions(h)
 	case vReview, vMine:
@@ -812,7 +826,15 @@ func (m *Model) viewHeader() string {
 		}
 		bar = append(bar, tab(label, v == m.view))
 	}
+	// The open tab stays in sight on a terminal too narrow for them all.
+	at := slices.Index(tabs(), m.view)
+	for len(bar) > 1 && at > 0 && lipgloss.Width(strings.Join(bar[:at+1], " "))+3 > m.width {
+		bar, at = bar[1:], at-1
+	}
 	line := " " + strings.Join(bar, " ")
+	if len(bar) < len(tabs()) {
+		line = sDim.Render("‹") + strings.Join(bar, " ")
+	}
 	status := m.sourceStatus()
 	if m.filtering || m.filter.Value() != "" {
 		status = m.filter.View()
@@ -829,6 +851,8 @@ func (m *Model) badge(v view) string {
 		n = m.inboxCount()
 	case vBoard:
 		n = m.boardNeeds
+	case vFlows:
+		n = m.flowsNeed()
 	case vSessions:
 		n = m.countLive()
 	case vReview:
@@ -850,7 +874,7 @@ func (m *Model) viewSourceOf() (source, bool) {
 	switch m.view {
 	case vReview, vMine, vInbox:
 		return srcGitlab, true
-	case vJira, vMentions, vBoard:
+	case vJira, vMentions, vBoard, vFlows:
 		return srcJira, true
 	case vConfluence:
 		return srcConfluence, true
@@ -881,6 +905,8 @@ func (m *Model) subtitle() string {
 	switch m.view {
 	case vStandup:
 		return m.standupSubtitle()
+	case vFlows:
+		return m.flowsSubtitle()
 	case vNotes:
 		if m.notesPrefs.Recent {
 			return sDim.Render("your vault · recently edited")
@@ -1040,6 +1066,8 @@ func (m *Model) help() [][2]string {
 		return m.hints("usage.layout")
 	case vStandup:
 		return m.hints("standup.refresh", "standup.copy")
+	case vFlows:
+		return m.hints("flows.session", "flows.claude", "flows.cockpit", "flows.open", "flows.mr", "flows.pause", "flows.done")
 	}
 	return nil
 }
@@ -1067,6 +1095,8 @@ func (m *Model) count() int {
 		return len(m.vis.usage)
 	case vStandup:
 		return len(m.vis.standup)
+	case vFlows:
+		return len(m.vis.flows)
 	case vBoard:
 		if m.boardCol < len(m.vis.board) {
 			return len(m.vis.board[m.boardCol])
@@ -1088,6 +1118,7 @@ type visible struct {
 	pages     []atlassian.Page
 	usage     []usageRow
 	standup   []string
+	flows     []flowRow
 
 	inboxRows, mrRows, mentionRows, pageRows []lrow
 
@@ -1114,6 +1145,7 @@ func (m *Model) refilter() {
 	if c := m.cur[vSessions].pos; c >= 0 && c < len(m.vis.sessions) {
 		selected = m.vis.sessions[c].id()
 	}
+	onFlow, _ := m.currentFlow()
 	// Columns fit everything there is, open and filtered out alike, so folding
 	// or typing never moves them.
 	m.buildVisible(func(...string) bool { return true }, true)
@@ -1122,6 +1154,9 @@ func (m *Model) refilter() {
 	m.vis.widths = widths
 	if i := slices.IndexFunc(m.vis.sessions, func(r srow) bool { return r.id() == selected }); selected != "" && i >= 0 {
 		m.cur[vSessions].pos = i
+	}
+	if i := slices.IndexFunc(m.vis.flows, func(r flowRow) bool { return r.id() == onFlow.id() }); i >= 0 {
+		m.cur[vFlows].pos = i
 	}
 	m.refilterBoard(match)
 	for v := view(0); v < nViews; v++ {
@@ -1135,6 +1170,7 @@ func (m *Model) refilter() {
 func (m *Model) buildVisible(match func(...string) bool, filtering bool) {
 	m.vis.inbox = m.filterInbox(match)
 	m.vis.standup = m.standupLines()
+	m.vis.flows = m.flowRows(match)
 	m.vis.notes = m.filterNotes(match, filtering)
 	m.vis.sessions = m.sessionRows(match, filtering)
 	m.vis.mrs = m.filterMRs(match)

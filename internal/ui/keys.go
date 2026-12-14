@@ -82,6 +82,16 @@ var actions = []action{
 	{"board.later", []string{"f"}, "next sprint"},
 	{"board.reviews", []string{"r"}, "tickets/reviews/all"},
 
+	{"flows.session", []string{"enter"}, "session"},
+	{"flows.claude", []string{"c"}, "start/approve/answer"},
+	{"flows.claude_bg", []string{"C"}, "same, in the background"},
+	{"flows.cockpit", []string{" "}, "one ticket/all"},
+	{"flows.open", []string{"o"}, "open in Jira"},
+	{"flows.mr", []string{"M"}, "open MR"},
+	{"flows.ticket", []string{"J"}, "ticket"},
+	{"flows.pause", []string{"p"}, "pause auto"},
+	{"flows.done", []string{"d"}, "finished"},
+
 	{"usage.layout", []string{"v"}, "layout"},
 	{"standup.refresh", []string{"r"}, "rewrite"},
 	{"standup.copy", []string{"y"}, "copy"},
@@ -232,6 +242,8 @@ func viewScope(v view) string {
 		return "board"
 	case vUsage:
 		return "usage"
+	case vFlows:
+		return "flows"
 	case vStandup:
 		return "standup"
 	case vSessions:

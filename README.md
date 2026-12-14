@@ -45,6 +45,7 @@ switches between those sessions.
 | 9 | Usage | Tokens and API-equivalent cost per day or per ticket, plan limits |
 | `tab` | Standup | What you did since the last standup, what's on today, what's blocked |
 | | Board | Your tickets and reviews as a kanban by stage; off unless `tabs` lists it, see [Board](#board) |
+| | Flows | Every ticket's way through its workflow; there once you have one, see [Workflows](#workflows) |
 
 Every view lists its keys in the footer, and every key can be rebound (see
 `keys` under [Configuration](#configuration)).
@@ -197,6 +198,21 @@ is under way its next step is preselected. A step's session ends by reporting
 `claudia ctl step done|ask|failed "<text>"`, which is what moves the ticket on.
 Run a step again and what came after it counts as not done.
 
+<img src="assets/flows.svg" width="860" alt="Flows: each ticket as a track through its workflow's steps, with live activity and limits below">
+
+The **Flows** tab draws each ticket as a track through the steps, then the ones
+in the workflow's `queue`. Below are what the selected ticket's session is doing
+right now and the limits automatic steps keep to.
+
+| Key | In Flows |
+|---|---|
+| `enter` | go to the step's session |
+| `c` / `C` | start, approve, try again or answer, whichever the ticket needs |
+| `space` | one ticket's steps under each other, and back |
+| `o` / `M` / `J` | open the ticket in Jira / its MR / go to it in the Jira tab |
+| `p` | hold automatic steps, or let them start again |
+| `d` | show finished and closed tickets too |
+
 What a step asks, its failures and the steps waiting for your OK are in the
 Inbox as `flow` items: `enter` goes to the session, `c` approves the next step or
 tries a failed one again. A session that stops without a report counts as asking.
@@ -222,8 +238,8 @@ a failure always stops the ticket, and nothing is retried by itself. `tab` on a
 ticket's steps in the `c` chooser makes every step of that ticket ask first, and
 `claudia ctl flow pause` holds all automatic starts until `resume`.
 
-With `"queue": "<JQL>"` and a first step that's `auto`, the workflow also takes
-tickets from that query by itself, as long as fewer than `max_running` are
+`"queue": "<JQL>"` lists the tickets waiting to be taken. With a first step
+that's `auto`, the workflow also takes tickets from it by itself, as long as fewer than `max_running` are
 unfinished. A step that can't tell which repo it belongs in asks you.
 
 A process that runs elsewhere, say a bot with a queue of its own, plugs in with

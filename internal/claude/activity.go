@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Activity says what a session's newest outstanding tool call does.
@@ -34,7 +35,7 @@ type toolInput struct {
 }
 
 // noteTools queues the message's tool calls until their results come back.
-func (t *Transcript) noteTools(raw json.RawMessage) {
+func (t *Transcript) noteTools(raw json.RawMessage, at time.Time) {
 	var blocks []struct {
 		Type  string    `json:"type"`
 		ID    string    `json:"id"`
@@ -48,6 +49,7 @@ func (t *Transcript) noteTools(raw json.RawMessage) {
 		if b.Type == "tool_use" {
 			act, agent := t.describe(b.Name, b.Input)
 			t.pending = append(t.pending, pendingTool{b.ID, agent, act})
+			t.Recent = keepLast(t.Recent, Call{at, act}, recentCalls)
 		}
 	}
 	t.Activity = t.current()
