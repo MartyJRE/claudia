@@ -18,6 +18,8 @@ const ctlHelp = `claudia ctl: operate claudia from a shell, e.g. from inside a C
   dismiss <id>...      snooze the given inbox items (ids from "inbox" or "here")
   step done|ask|failed "<text>"
                        report how this session's workflow step went, or what it asks the user
+  flow [status]        JSON: where each ticket stands in its workflow
+  flow pause|resume    hold automatic workflow steps, or let them start again
   home [--close]       switch the terminal back to claudia; --close also ends this session
 `
 
@@ -67,6 +69,14 @@ func ctl(args []string) error {
 			return errors.New("usage: claudia ctl step done|ask|failed \"<text>\"")
 		}
 		return ui.ReportStep(args[1], strings.Join(args[2:], " "))
+	case "flow":
+		switch {
+		case len(args) == 1 || args[1] == "status":
+			return printJSON(ui.Headless().CtlFlows())
+		case args[1] == "pause" || args[1] == "resume":
+			return ui.PauseFlows(args[1] == "pause")
+		}
+		return errors.New("usage: claudia ctl flow [status|pause|resume]")
 	case "home":
 		if err := ui.Home(); err != nil {
 			home() // claudia isn't running yet: start it and switch

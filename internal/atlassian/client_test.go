@@ -472,3 +472,26 @@ func TestTrimDate(t *testing.T) {
 		t.Error("trimDate")
 	}
 }
+
+func TestAddFlows(t *testing.T) {
+	c, _ := newFakeJira(t, map[string]func(http.ResponseWriter, *http.Request){
+		"/rest/api/3/search/jql": func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("jql") == "bad" {
+				http.Error(w, `{"errorMessages":["no such field"]}`, 400)
+				return
+			}
+			io.WriteString(w, `{"issues":[{"key":"PAY-1","fields":{"summary":"queued"}}]}`)
+		},
+		"/rest/api/3/issue/bulkfetch": reply(`{"issues":[{"key":"PAY-2","fields":{"summary":"going","assignee":{"accountId":"me","displayName":"Me"}}}]}`),
+	})
+	s := JiraSnapshot{MyID: "me", Sprint: []Issue{{Key: "PAY-1", Summary: "in my sprint"}}}
+	if err := c.AddFlows(&s, map[string]string{"a": "ok", "b": "bad"}, []string{"PAY-2"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Queues["a"]) != 1 || s.QueueErrs["b"] == "" || !s.Flow[0].Mine {
+		t.Errorf("%+v", s)
+	}
+	if k := s.Known(); len(k) != 2 || k["PAY-1"].Summary != "in my sprint" {
+		t.Errorf("%+v", k)
+	}
+}

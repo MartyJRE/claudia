@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/MartyJRE/claudia/internal/state"
 )
 
 // Price is USD per million tokens.
@@ -345,6 +347,26 @@ func (w Window) Resets() time.Time {
 		return t
 	}
 	return time.Time{}
+}
+
+// Used is the percent used of the fullest plan window that hasn't reset since.
+func (l Limits) Used(now time.Time) (float64, bool) {
+	used, known := 0.0, false
+	for _, w := range []*Window{l.FiveHour, l.SevenDay} {
+		if w == nil {
+			continue
+		}
+		known = true
+		if r := w.Resets(); r.IsZero() || r.After(now) {
+			used = max(used, w.UsedPercentage)
+		}
+	}
+	return used, known
+}
+
+// LimitsFile is where the status line hook keeps the profile's limits.
+func (p Profile) LimitsFile() string {
+	return state.Path("limits-" + filepath.Base(p.Dir) + ".json")
 }
 
 func ReadLimits(path string) (Limits, bool) {

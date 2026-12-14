@@ -75,6 +75,7 @@ type Ticket struct {
 	Key, Type, Status string
 	Labels            []string
 	Known             bool
+	Closed            bool
 }
 
 func (m *Match) Has(t Ticket) bool {

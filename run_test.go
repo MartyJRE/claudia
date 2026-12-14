@@ -219,6 +219,9 @@ func TestCtlCommand(t *testing.T) {
 	if r := claudia(t, "ctl", "step", "done"); r.code != 1 || !strings.HasPrefix(r.err, "claudia: say it in a line") {
 		t.Errorf("step without a result %+v", r)
 	}
+	if r := claudia(t, "ctl", "flow", "nope"); r.code != 1 || !strings.HasPrefix(r.err, "claudia: usage: claudia ctl flow") {
+		t.Errorf("flow %+v", r)
+	}
 	if r := claudia(t, "ctl", "step"); r.code != 1 || !strings.HasPrefix(r.err, "claudia: usage: claudia ctl step") {
 		t.Errorf("step %+v", r)
 	}

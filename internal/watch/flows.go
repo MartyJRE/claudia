@@ -3,11 +3,13 @@ package watch
 import (
 	"fmt"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/MartyJRE/claudia/internal/atlassian"
 	"github.com/MartyJRE/claudia/internal/claude"
 	"github.com/MartyJRE/claudia/internal/flow"
+	"github.com/MartyJRE/claudia/internal/gitlab"
 	"github.com/MartyJRE/claudia/internal/state"
 	"github.com/MartyJRE/claudia/internal/tmux"
 )
@@ -16,11 +18,18 @@ import (
 type flowWatch struct {
 	store    *flow.Store
 	issues   map[string]atlassian.Issue
+	queues   map[string][]atlassian.Issue
+	mrs      []gitlab.MR
+	me       flowMe
 	sessions []claude.Session // as last listed
 	told     map[string]bool  // nil until the first look
 	polling  chan struct{}
 	polled   time.Time
+	starting chan struct{}
+	held     sync.Map // ticket and step → when it was last held back by Jira
 }
+
+type flowMe struct{ id, name string }
 
 func (fw *flowWatch) close() {
 	if fw.store != nil {
@@ -29,15 +38,16 @@ func (fw *flowWatch) close() {
 }
 
 func (fw *flowWatch) setIssues(s atlassian.JiraSnapshot) {
-	fw.issues = map[string]atlassian.Issue{}
-	for _, i := range append(s.Team, s.Sprint...) {
-		fw.issues[i.Key] = i
-	}
+	fw.issues, fw.queues, fw.me = s.Known(), s.Queues, flowMe{s.MyID, s.MyName}
 }
 
 func (fw *flowWatch) ticket(key string) flow.Ticket {
 	is, ok := fw.issues[key]
-	return flow.Ticket{Key: key, Type: is.Type, Status: is.Status, Labels: is.Labels, Known: ok}
+	return ticketOf(key, is, ok)
+}
+
+func ticketOf(key string, is atlassian.Issue, known bool) flow.Ticket {
+	return flow.Ticket{Key: key, Type: is.Type, Status: is.Status, Labels: is.Labels, Known: known, Closed: is.Category == "done"}
 }
 
 func logErr(what string, err error) {
@@ -74,6 +84,7 @@ func (w *watcher) watchFlows() {
 	}
 	st.Report = flow.LoadReports().All(flows)
 	fw.tell(flows, st)
+	w.startFlows(flows, st)
 }
 
 // poll runs the status commands once a minute, off the loop.

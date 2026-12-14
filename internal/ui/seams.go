@@ -56,6 +56,7 @@ var (
 
 	fetchJira       = (*atlassian.Client).FetchJira
 	fetchTickets    = (*atlassian.Client).Issues
+	addFlows        = (*atlassian.Client).AddFlows
 	fetchConfluence = (*atlassian.Client).FetchConfluence
 	exportJiraBrief = (*atlassian.Client).ExportBrief
 	jiraTransitions = (*atlassian.Client).Transitions

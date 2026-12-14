@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MartyJRE/claudia/internal/atlassian"
 	"github.com/MartyJRE/claudia/internal/flow"
 	"github.com/MartyJRE/claudia/internal/launch"
 	"github.com/MartyJRE/claudia/internal/repos"
@@ -295,5 +296,49 @@ func TestFlowReportedInboxShell(t *testing.T) {
 	m.refilter()
 	if _, cmd := m.claudeForFlow(flowItemShell(t, m)); cmd == nil {
 		t.Error("a step claudia can't start opens instead")
+	}
+}
+
+func TestCtlFlowsShell(t *testing.T) {
+	m := newModelShell(t)
+	plugShell(t, m, map[string]string{"hot.json": hotTubShell})
+	if got := m.CtlFlows(); got.Paused || got.Tickets == nil || len(got.Tickets) != 0 {
+		t.Errorf("%+v", got)
+	}
+	s, _ := m.flowDB()
+	r, _ := s.Start(flow.Run{Ticket: "ABC-1", Flow: "hot", Step: "analyse", Session: "s1"})
+	_ = s.Set(r.ID, flow.Done, "ok")
+	if err := PauseFlows(true); err != nil {
+		t.Fatal(err)
+	}
+	m.checkFlows()
+	got := m.CtlFlows()
+	if !got.Paused || got.Tickets[0].Steps[0] != (CtlFlowStage{"analyse", "done", "ok", "s1"}) || got.Tickets[0].Steps[1].State != "approve" {
+		t.Errorf("%+v", got)
+	}
+	containsAllShell(t, "header", screenShell(m), "flows paused")
+	fake(t, &openFlows, func() (*flow.Store, error) { return nil, errors.New("locked") })
+	if PauseFlows(false) == nil {
+		t.Error("paused without a database")
+	}
+}
+
+func TestFetchJiraForFlowsShell(t *testing.T) {
+	m := newModelShell(t)
+	plugShell(t, m, map[string]string{"hot.json": strings.Replace(hotTubShell, `"label"`, `"queue": "labels = x", "label"`, 1)})
+	if !m.fetchedAt[srcJira].IsZero() {
+		t.Error("a workflow plugged in asks Jira for its queue")
+	}
+	m.atl = &atlassian.Client{}
+	fake(t, &fetchJira, func(*atlassian.Client) (atlassian.JiraSnapshot, error) { return jiraSnapshotShell(), nil })
+	fake(t, &addFlows, func(_ *atlassian.Client, s *atlassian.JiraSnapshot, queues map[string]string, _ []string) error {
+		s.Queues = map[string][]atlassian.Issue{"hot": {{Key: "ABC-7", Summary: queues["hot"]}}}
+		return errors.New("a lookup failed")
+	})
+	f := m.fetch(srcJira)().(fetched)
+	m.applyFetched(f)
+	m.reindex()
+	if f.err != nil || m.ix.Issues["ABC-7"].Summary != "labels = x" {
+		t.Errorf("%+v", f)
 	}
 }

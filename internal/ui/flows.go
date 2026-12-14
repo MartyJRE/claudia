@@ -28,6 +28,9 @@ func (m *Model) checkFlows() {
 		m.flashAt = time.Now().Add(20 * time.Second)
 	}
 	m.loadFlows()
+	if changed && len(flow.All()) > 0 {
+		m.fetchedAt[srcJira] = time.Time{} // for the queues
+	}
 	if changed || !reflect.DeepEqual(before, m.flows) {
 		m.refilter()
 	}
@@ -59,7 +62,7 @@ func (m *Model) flowDB() (*flow.Store, error) {
 
 func (m *Model) flowTicket(key string) flow.Ticket {
 	is, ok := m.ix.Issues[key]
-	return flow.Ticket{Key: key, Type: is.Type, Status: is.Status, Labels: is.Labels, Known: ok}
+	return flow.Ticket{Key: key, Type: is.Type, Status: is.Status, Labels: is.Labels, Known: ok, Closed: is.Category == "done"}
 }
 
 func (m *Model) progress(f flow.Flow, key string) flow.Progress {
@@ -328,6 +331,49 @@ func (m *Model) stepStarted(sp launch.Spec, err error) {
 		_ = s.Set(sp.Run, flow.Failed, "couldn't start: "+err.Error())
 	}
 	m.loadFlows()
+}
+
+// CtlFlow is `claudia ctl flow`.
+type CtlFlow struct {
+	Paused  bool            `json:"paused"`
+	Tickets []CtlFlowTicket `json:"tickets"`
+}
+
+type CtlFlowTicket struct {
+	Flow   string         `json:"workflow"`
+	Ticket string         `json:"ticket"`
+	Steps  []CtlFlowStage `json:"steps"`
+}
+
+type CtlFlowStage struct {
+	Name    string `json:"name"`
+	State   string `json:"state"`
+	Text    string `json:"text,omitempty"`
+	Session string `json:"session,omitempty"`
+}
+
+func (m *Model) CtlFlows() CtlFlow {
+	out := CtlFlow{Paused: m.flows.Paused(), Tickets: []CtlFlowTicket{}}
+	for _, f := range flow.All() {
+		for _, key := range m.flows.Tickets(f.ID) {
+			t := CtlFlowTicket{Flow: f.Label, Ticket: key}
+			for _, g := range m.progress(f, key).Stages {
+				t.Steps = append(t.Steps, CtlFlowStage{g.Step.Name, g.State, g.Run.Text, g.Run.Session})
+			}
+			out.Tickets = append(out.Tickets, t)
+		}
+	}
+	return out
+}
+
+// PauseFlows holds or lets go of automatic starts; what runs carries on.
+func PauseFlows(on bool) error {
+	s, err := openFlows()
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	return s.SetPaused(on)
 }
 
 // ReportStep is `claudia ctl step`: the session of a step says how it went.

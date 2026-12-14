@@ -225,7 +225,7 @@ func Run(makeBrief func()) error {
 		}
 		if w.atl != nil && time.Since(lastJira) >= 2*time.Minute {
 			lastJira = time.Now()
-			if s, err := w.atl.FetchJira(); err == nil {
+			if s, err := w.fetchJira(); err == nil {
 				_ = state.Save("cache-jira.json", s)
 				w.jira(s)
 			} else {
@@ -334,6 +334,7 @@ func borrow(p tmux.Pane) string {
 }
 
 func (w *watcher) gitlab(s gitlab.Snapshot) {
+	w.flows.mrs = append(append([]gitlab.MR{}, s.Mine...), s.Merged...)
 	first := !w.baseline[1]
 	w.baseline[1] = true
 	for _, m := range s.Review {

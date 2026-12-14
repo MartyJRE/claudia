@@ -793,6 +793,9 @@ func (m *Model) viewHeader() string {
 	if done > 0 {
 		pills = append(pills, pill(black, commentGrey, fmt.Sprintf("%d done", done)))
 	}
+	if m.flows.Paused() {
+		pills = append(pills, pill(black, commentGrey, "flows paused"))
+	}
 	right := strings.Join(pills, " ")
 	gap := max(1, m.width-lipgloss.Width(title)-lipgloss.Width(right)-1)
 	top := ansi.Truncate(title+strings.Repeat(" ", gap)+right, m.width, "")

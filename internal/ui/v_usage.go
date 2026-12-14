@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -11,7 +10,6 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/MartyJRE/claudia/internal/claude"
-	"github.com/MartyJRE/claudia/internal/state"
 )
 
 type usageRow struct {
@@ -159,7 +157,7 @@ func money(v float64) string {
 func (m *Model) viewLimits() string {
 	var lines []string
 	for _, p := range m.store.Profiles {
-		l, ok := claude.ReadLimits(state.Path("limits-" + filepath.Base(p.Dir) + ".json"))
+		l, ok := claude.ReadLimits(p.LimitsFile())
 		label := sBold.Render(fmt.Sprintf(" %-9s", p.Name))
 		if !ok {
 			lines = append(lines, label+sDim.Render("plan limits appear once a session in this profile draws its status line"))

@@ -204,6 +204,7 @@ tries a failed one again. A session that stops without a report counts as asking
 | Step | |
 |---|---|
 | `prompt` | What the session starts with; `{key}` is the ticket, `{brief}` the file its description was exported to |
+| `start` | `manual` (default): you start it with `c`. `ask`: once the step before is done, the Inbox asks for your OK. `auto`: it starts on its own then |
 | `posts` | What goes to Jira, GitLab and Teams: `ask` (default) shows you the exact text first, `never` posts nothing, `auto` posts by itself |
 | `when` | Like `match`; the step is skipped on tickets that don't fit |
 | `permission_mode` | Claude's `--permission-mode`, yours by default |
@@ -212,6 +213,18 @@ A workflow can also set `dir` (where every step runs, else you pick a repo for
 the first one and the rest follow it), `profile` (a Claude profile by name) and
 `launcher`, a command that runs in `claude`'s place and gets its arguments, e.g.
 `["scripts/start.sh", "bot-1"]` in `dir`.
+
+**Automatic steps** are started by the background watcher, one at a time. They
+wait while `max_running` tickets of the workflow have a step running (default 1),
+while plan usage is at `max_usage` percent or more (default 80; 100 turns the
+check off), and while a ticket in Jira is closed or someone else's. A question or
+a failure always stops the ticket, and nothing is retried by itself. `tab` on a
+ticket's steps in the `c` chooser makes every step of that ticket ask first, and
+`claudia ctl flow pause` holds all automatic starts until `resume`.
+
+With `"queue": "<JQL>"` and a first step that's `auto`, the workflow also takes
+tickets from that query by itself, as long as fewer than `max_running` are
+unfinished. A step that can't tell which repo it belongs in asks you.
 
 A process that runs elsewhere, say a bot with a queue of its own, plugs in with
 `"status": ["my-status"]`: a command, found next to the workflow files or on
