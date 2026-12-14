@@ -179,7 +179,7 @@ func TestFetchJira(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if !strings.HasSuffix(fieldsAsked[0], ",updated,customfield_10020") {
+	if !strings.HasSuffix(fieldsAsked[0], ",updated,labels,customfield_10020") {
 		t.Errorf("fields %q", fieldsAsked[0])
 	}
 	if len(s.Mentions) != 2 {
@@ -201,7 +201,7 @@ func TestIssues(t *testing.T) {
 	c, srv := newFakeJira(t, map[string]func(http.ResponseWriter, *http.Request){
 		"/rest/api/3/issue/bulkfetch": func(w http.ResponseWriter, r *http.Request) {
 			io.WriteString(w, `{"issues":[{"key":"PAY-2","fields":{"summary":"Refund","status":{"name":"Done","statusCategory":{"key":"done"}},
-				"issuetype":{"name":"Subtask","hierarchyLevel":-1},"parent":{"key":"PAY-1","fields":{"summary":"Refunds"}}}}],"issueErrors":[]}`)
+				"issuetype":{"name":"Subtask","hierarchyLevel":-1},"labels":["db"],"parent":{"key":"PAY-1","fields":{"summary":"Refunds"}}}}],"issueErrors":[]}`)
 		},
 	})
 	keys := make([]string, 101)
@@ -212,7 +212,7 @@ func TestIssues(t *testing.T) {
 	if err != nil || len(got) != 2 {
 		t.Fatalf("%v %+v", err, got)
 	}
-	if is := got[0]; is.Key != "PAY-2" || is.Summary != "Refund" || is.Category != "done" || is.Level != -1 || is.Parent != "PAY-1" || is.Mine {
+	if is := got[0]; is.Key != "PAY-2" || is.Summary != "Refund" || is.Category != "done" || is.Level != -1 || is.Parent != "PAY-1" || is.Mine || !slices.Equal(is.Labels, []string{"db"}) {
 		t.Errorf("issue %+v", is)
 	}
 	for _, p := range srv.posts {

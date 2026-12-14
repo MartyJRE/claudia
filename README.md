@@ -172,6 +172,49 @@ waiting status, and for how long. The
 points are in `standup.language` (default English). `claudia standup` prints
 fresh ones from a shell.
 
+## Workflows
+
+A workflow takes a ticket through steps, each a Claude session of its own:
+analyse, implement, test plan, whatever your process is. It's a JSON file in
+`~/.config/claudia/workflows/`: drop one in to plug it in, delete it to unplug
+it. Without any, claudia has no trace of them.
+
+```json
+{
+  "label": "Hot tub",
+  "match": {"labels": ["hot-tub"]},
+  "steps": [
+    {"name": "analyse", "posts": "never", "prompt": "/story-analysis {key}"},
+    {"name": "implement", "start": "ask", "prompt": "Implement {key}, described in {brief}"},
+    {"name": "db check", "start": "auto", "when": {"labels": ["db"]}, "prompt": "Check the migrations of {key}"}
+  ]
+}
+```
+
+`c` on a ticket that `match` fits (by `labels`, `types` and `statuses`; every
+ticket without it) offers the workflow among the other sessions. Once the ticket
+is under way its next step is preselected. A step's session ends by reporting
+`claudia ctl step done|ask|failed "<text>"`, which is what moves the ticket on.
+Run a step again and what came after it counts as not done.
+
+| Step | |
+|---|---|
+| `prompt` | What the session starts with; `{key}` is the ticket, `{brief}` the file its description was exported to |
+| `posts` | What goes to Jira, GitLab and Teams: `ask` (default) shows you the exact text first, `never` posts nothing, `auto` posts by itself |
+| `when` | Like `match`; the step is skipped on tickets that don't fit |
+| `permission_mode` | Claude's `--permission-mode`, yours by default |
+
+A workflow can also set `dir` (where every step runs, else you pick a repo for
+the first one and the rest follow it), `profile` (a Claude profile by name) and
+`launcher`, a command that runs in `claude`'s place and gets its arguments, e.g.
+`["scripts/start.sh", "bot-1"]` in `dir`.
+
+Posts are signed "Written by Claude, reviewed by &lt;you&gt;", or "not reviewed by a
+person" when the step posts by itself. `"mark": false` leaves that out, and
+`"mark": {"reviewed": "…{name}…", "unreviewed": "…"}` words it your way. `posts`
+and `mark` are instructions to Claude, not a lock; for that, use
+`permission_mode` or Claude's own deny rules.
+
 ## Everywhere
 
 **`c` starts the Claude session the item calls for**: a review for a review

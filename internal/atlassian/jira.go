@@ -27,12 +27,14 @@ type Issue struct {
 	Sprint         *Sprint   `json:"sprint,omitempty"`
 	Mine           bool      `json:"mine"`
 	Updated        time.Time `json:"updated"`
+	Labels         []string  `json:"labels,omitempty"`
 }
 
 type JiraSnapshot struct {
 	Sprint    []Issue   `json:"sprint"`
 	Team      []Issue   `json:"team"`
 	Mentions  []Mention `json:"mentions"`
+	MyName    string    `json:"my_name,omitempty"`
 	FetchedAt time.Time `json:"fetched_at"`
 }
 
@@ -98,7 +100,8 @@ type rawIssue struct {
 				} `json:"issuetype"`
 			} `json:"fields"`
 		} `json:"parent"`
-		Updated string `json:"updated"`
+		Updated string   `json:"updated"`
+		Labels  []string `json:"labels"`
 	} `json:"fields"`
 	Raw map[string]json.RawMessage `json:"-"`
 }
@@ -147,6 +150,7 @@ func (r rawIssue) issue(sf, me string) Issue {
 		Type:     r.Fields.IssueType.Name,
 		Priority: r.Fields.Priority.Name,
 		Level:    r.Fields.IssueType.Level,
+		Labels:   r.Fields.Labels,
 	}
 	if raw, ok := r.Raw[sf]; ok && sf != "" {
 		var ss []Sprint
@@ -176,7 +180,7 @@ func (c *Client) search(jql string, me string) ([]Issue, error) {
 	for {
 		q := url.Values{
 			"jql":        {jql},
-			"fields":     {strings.TrimSuffix("summary,status,issuetype,priority,assignee,parent,updated,"+sf, ",")},
+			"fields":     {strings.TrimSuffix("summary,status,issuetype,priority,assignee,parent,updated,labels,"+sf, ",")},
 			"maxResults": {"100"},
 		}
 		if next != "" {
@@ -209,7 +213,7 @@ func (c *Client) Issues(keys []string) ([]Issue, error) {
 		var res struct {
 			Issues []rawIssue `json:"issues"`
 		}
-		body := map[string]any{"issueIdsOrKeys": part, "fields": []string{"summary", "status", "issuetype", "parent"}}
+		body := map[string]any{"issueIdsOrKeys": part, "fields": []string{"summary", "status", "issuetype", "parent", "assignee", "labels"}}
 		if err := c.do("POST", "/rest/api/3/issue/bulkfetch", nil, body, &res); err != nil {
 			return nil, err
 		}
@@ -221,19 +225,26 @@ func (c *Client) Issues(keys []string) ([]Issue, error) {
 }
 
 func (c *Client) Me() (string, error) {
+	id, _, err := c.myself()
+	return id, err
+}
+
+func (c *Client) myself() (id, name string, err error) {
 	var me struct {
-		AccountID string `json:"accountId"`
+		AccountID   string `json:"accountId"`
+		DisplayName string `json:"displayName"`
 	}
-	err := c.do("GET", "/rest/api/3/myself", nil, nil, &me)
-	return me.AccountID, err
+	err = c.do("GET", "/rest/api/3/myself", nil, nil, &me)
+	return me.AccountID, me.DisplayName, err
 }
 
 func (c *Client) FetchJira() (JiraSnapshot, error) {
 	var s JiraSnapshot
-	me, err := c.Me()
+	me, name, err := c.myself()
 	if err != nil {
 		return s, err
 	}
+	s.MyName = name
 	s.Sprint, err = c.search("assignee = currentUser() AND (sprint in openSprints() OR sprint in futureSprints() OR statusCategory = indeterminate) ORDER BY Rank", me)
 	if err != nil {
 		return s, err

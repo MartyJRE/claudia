@@ -16,6 +16,7 @@ import (
 	"github.com/MartyJRE/claudia/internal/atlassian"
 	"github.com/MartyJRE/claudia/internal/brief"
 	"github.com/MartyJRE/claudia/internal/claude"
+	"github.com/MartyJRE/claudia/internal/flow"
 	"github.com/MartyJRE/claudia/internal/gitlab"
 	"github.com/MartyJRE/claudia/internal/launch"
 	"github.com/MartyJRE/claudia/internal/links"
@@ -184,6 +185,8 @@ type Model struct {
 	boardSprint   int             // 0 the current sprint, n the nth future one (f)
 	boardFutures  []string
 	boardNeeds    int // cards that need you, for the tab's badge
+	flowStore     *flow.Store
+	flows         flow.State
 	standup       standup.Points
 	standupBusy   bool
 	sessLoaded    bool
@@ -284,6 +287,7 @@ func New(opts Options) *Model {
 		m.flashAt = time.Now().Add(20 * time.Second)
 	}
 	m.loadKeys()
+	m.loadFlows()
 	return m
 }
 
@@ -389,6 +393,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tickMsg:
 		cmds := []tea.Cmd{m.checkConfig()}
+		m.checkFlows()
 		if !m.sessLoading {
 			m.sessLoading = true
 			cmds = append(cmds, m.loadSessions())
@@ -1162,6 +1167,7 @@ func (m *Model) measureTables() tableWidths {
 func (m *Model) start(sp launch.Spec) (tea.Model, tea.Cmd) {
 	sp = m.colored(sp, nil)
 	target, err := startSession(sp)
+	m.stepStarted(sp, err)
 	if err != nil {
 		m.setFlash(err.Error(), true)
 		return m, nil

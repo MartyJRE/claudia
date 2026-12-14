@@ -361,3 +361,44 @@ func TestStartWithColor(t *testing.T) {
 		t.Errorf("start command %q", out)
 	}
 }
+
+func TestAsStep(t *testing.T) {
+	sp, _ := New("/code/x", work, "step", "go")
+	got := sp.AsStep(7, []string{"/f/start.sh", "bot-1"}, "plan", "NOTE")
+	if got.Kind != "flow" || got.Run != 7 || !slices.Equal(got.Env, []string{"CLAUDIA_FLOW_RUN=7"}) || got.Launcher[1] != "bot-1" {
+		t.Errorf("%+v", got)
+	}
+	i := slices.Index(got.Args, "--append-system-prompt")
+	if i < 0 || !strings.HasSuffix(got.Args[i+1], " NOTE") || slices.Contains(got.Args[i+2:], "--append-system-prompt") || got.Args[len(got.Args)-1] != "go" {
+		t.Errorf("args %q", got.Args)
+	}
+	if strings.Contains(strings.Join(sp.Args, " "), "NOTE") {
+		t.Error("the spec it came from changed")
+	}
+	if a := (Spec{Args: []string{"go"}}).AsStep(1, nil, "", "NOTE").Args; !slices.Equal(a, []string{"--append-system-prompt", "NOTE", "go"}) {
+		t.Errorf("args %q", a)
+	}
+}
+
+func TestStartThroughLauncher(t *testing.T) {
+	privateTmux(t)
+	dir := t.TempDir()
+	log := filepath.Join(dir, "log")
+	bot := filepath.Join(dir, "start.sh")
+	if err := os.WriteFile(bot, []byte("#!/bin/sh\necho \"$CLAUDIA_FLOW_RUN $CLAUDE_CONFIG_DIR $*\" > "+log+"\nexec sleep 60\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A colour would start claude itself first.
+	sp := Spec{Dir: dir, Profile: personal, Name: "n", Session: "s", ID: "s1", Color: "red", Args: []string{"--session-id", "s1", "go"}}.AsStep(7, []string{bot, "bot-1"}, "", "NOTE")
+	if _, err := Start(sp); err != nil {
+		t.Fatal(err)
+	}
+	var got []byte
+	for i := 0; i < 200 && len(got) == 0; i++ {
+		time.Sleep(10 * time.Millisecond)
+		got, _ = os.ReadFile(log)
+	}
+	if s := strings.TrimSpace(string(got)); s != "7 /p/personal bot-1 --append-system-prompt NOTE --session-id s1 go" {
+		t.Errorf("launcher got %q", s)
+	}
+}
