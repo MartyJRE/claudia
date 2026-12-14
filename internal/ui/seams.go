@@ -22,7 +22,8 @@ import (
 
 // Everything that leaves the process goes through these, so tests can stand in for it.
 var (
-	getConfig = config.Get
+	getConfig    = config.Get
+	reloadConfig = config.Reload
 
 	startSession    = launch.Start
 	switchClient    = tmux.Switch

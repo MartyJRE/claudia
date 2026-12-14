@@ -51,6 +51,8 @@ func stubOS() {
 	fetchReleases = func(int) ([]update.Release, error) { panic("update.Releases not faked") }
 	currentVersion = func() (string, bool) { return "", false }
 	stopWatcher = func() { panic("watch.Stop not faked") }
+	// The process-wide config would leak from one test into the next.
+	reloadConfig = func() (bool, error) { return false, nil }
 	spawnWatcher = func() { panic("watch.Spawn not faked") }
 }
 

@@ -61,10 +61,10 @@ func configFileShell(t *testing.T) string {
 	return string(b)
 }
 
-func TestSettingsEditSaveRestartShell(t *testing.T) {
+func TestSettingsEditSaveShell(t *testing.T) {
 	m := settingsModelShell(t, `{"work_dir": "Job", "vault": "~/Notes", "future": 1}`)
-	stopped := 0
-	fake(t, &stopWatcher, func() { stopped++ })
+	reloads := 0
+	fake(t, &reloadConfig, func() (bool, error) { reloads++; return true, nil })
 	containsAllShell(t, "the page", screenShell(m), "settings", "GitLab", "Teams", "work dir", "Job", "file", "default: ~/Documents/Code")
 
 	cursorToShell(t, m, "work_dir")
@@ -77,8 +77,8 @@ func TestSettingsEditSaveRestartShell(t *testing.T) {
 	containsAllShell(t, "edited", screenShell(m), "● rounded pills", "off", "● 2 unsaved")
 
 	cmd := saveShell(m)
-	if !isQuitShell(cmd) || !m.Result.Restart || stopped != 1 {
-		t.Fatalf("saving restarts claudia and stops the watcher: quit %v restart %v stopped %d (%s)", isQuitShell(cmd), m.Result.Restart, stopped, m.flash)
+	if isQuitShell(cmd) || m.Result.Restart || m.settings != nil || reloads != 1 || m.flash != "config reloaded" {
+		t.Fatalf("saving closes the page and reloads the config: restart %v reloads %d (%s)", m.Result.Restart, reloads, m.flash)
 	}
 	f := configFileShell(t)
 	containsAllShell(t, "the file", f, `"work_dir": "Corp"`, `"rounded_pills": false`, `"vault": "~/Notes"`, `"future": 1`)
@@ -186,7 +186,6 @@ func editJSONShell(t *testing.T, m *Model, key, body string) {
 
 func TestSettingsJSONInEditorShell(t *testing.T) {
 	m := settingsModelShell(t, `{"profiles": {"work": "~/.claude-work"}}`)
-	fake(t, &stopWatcher, func() {})
 
 	editJSONShell(t, m, "profiles", `["work"]`)
 	if !m.flashErr || !strings.Contains(m.flash, "wasn't changed") || m.settings.changes() != 0 {
@@ -201,11 +200,11 @@ func TestSettingsJSONInEditorShell(t *testing.T) {
 
 	editJSONShell(t, m, "keys", `{"sessions.close": "j"}`)
 	containsAllShell(t, "a clash shows under keys", screenShell(m), "✗ j is bound to both")
-	if cmd := saveShell(m); isQuitShell(cmd) || !strings.Contains(m.flash, "not saved") {
+	if saveShell(m); m.settings == nil || !strings.Contains(m.flash, "not saved") {
 		t.Fatalf("clashing keys aren't saved: %q", m.flash)
 	}
 	editJSONShell(t, m, "keys", `{"sessions.close": "ctrl+w"}`)
-	if cmd := saveShell(m); !isQuitShell(cmd) {
+	if saveShell(m); m.settings != nil || m.flash != "saved" {
 		t.Fatalf("saved: %q", m.flash)
 	}
 	containsAllShell(t, "the file", configFileShell(t), `"me": "~/.claude"`, `"sessions.close": "ctrl+w"`)

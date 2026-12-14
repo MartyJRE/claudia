@@ -367,8 +367,11 @@ sessions running side by side differ. The Sessions list shows it as a dot.
 
 `~/.config/claudia/config.json` (every field is optional). Press `,` to edit it
 from inside claudia: text, paths and switches change in place, maps and lists
-open as JSON in `$EDITOR`, and `ctrl+s` saves and restarts claudia. Fields set
-by an environment variable are shown but can't be changed there.
+open as JSON in `$EDITOR`, and `ctrl+s` saves. Fields set by an environment
+variable are shown but can't be changed there.
+
+Changes apply while claudia runs, however the file was edited. When it has a
+mistake, claudia says what's wrong and keeps the settings it had.
 
 ```json
 {

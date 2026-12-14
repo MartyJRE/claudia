@@ -19,7 +19,7 @@ import (
 )
 
 // settingsPage edits config.json: simple fields in place, maps and lists as
-// JSON in $EDITOR. Saving restarts claudia, since the config is read once.
+// JSON in $EDITOR.
 type settingsPage struct {
 	orig, draft config.File
 	cur         int // index into config.Fields
@@ -321,10 +321,9 @@ func (m *Model) saveSettings() (tea.Model, tea.Cmd) {
 		m.setFlash("not saved: "+err.Error(), true)
 		return m, nil
 	}
-	// The watcher reads brief_every once; the restarted claudia starts a fresh one.
-	stopWatcher()
-	m.Result.Restart = true
-	return m, tea.Quit
+	m.closeSettings()
+	m.setFlash("saved", false)
+	return m, m.checkConfig()
 }
 
 var (
@@ -472,7 +471,7 @@ func (m *Model) viewSettings() string {
 		help += " · ~ is your home"
 	}
 	keys := func(k, label string) string { return sKey.Render(k) + sDim.Render(" "+label) }
-	foot := strings.Join([]string{keys("j/k", "move"), keys("enter", "edit"), keys("d", "default"), keys("ctrl+s", "save and restart"), keys("esc", "close")}, "  ")
+	foot := strings.Join([]string{keys("j/k", "move"), keys("enter", "edit"), keys("d", "default"), keys("ctrl+s", "save"), keys("esc", "close")}, "  ")
 	if s.editing {
 		foot = strings.Join([]string{keys("enter", "done"), keys("esc", "cancel")}, "  ")
 	}
