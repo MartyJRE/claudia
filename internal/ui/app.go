@@ -53,13 +53,14 @@ const (
 	vNotes
 	vUsage
 	vStandup
+	vBoard
 	nViews
 )
 
-var viewNames = [nViews]string{"Inbox", "Sessions", "Review", "My MRs", "Jira", "Mentions", "Confluence", "Notes", "Usage", "Standup"}
+var viewNames = [nViews]string{"Inbox", "Sessions", "Review", "My MRs", "Jira", "Mentions", "Confluence", "Notes", "Usage", "Standup", "Board"}
 
-// tabs are the views shown, in the order config's tabs lists them; all of them
-// when it lists none.
+// tabs are the views shown, in the order config's tabs lists them; all but the
+// Board when it lists none.
 func tabs() []view {
 	var out []view
 	for _, t := range getConfig().Tabs {
@@ -70,10 +71,18 @@ func tabs() []view {
 	}
 	if len(out) == 0 {
 		for v := view(0); v < nViews; v++ {
-			out = append(out, v)
+			if v != vBoard {
+				out = append(out, v)
+			}
 		}
 	}
 	return out
+}
+
+// nextTab switches to the tab d away from this one, round the ends.
+func (m *Model) nextTab(d int) {
+	ts := tabs()
+	m.switchView(ts[(max(0, slices.Index(ts, m.view))+d+len(ts))%len(ts)])
 }
 
 const detailHeight = 8
@@ -148,48 +157,58 @@ type Model struct {
 	background bool       // the action being run was C: start claude without switching to it
 	forItem    string     // the Inbox item the next session started is for
 
-	sessions     []row
-	workers      []row // claudia's own runs, only ever shown in the Sessions tab
-	usage        []claude.DayModel
-	usageScanner *claude.UsageScanner
-	usageLoaded  bool
-	usageLoading bool
-	usageAt      time.Time
-	ledger       *claude.Ledger
-	costs        map[string]claude.TicketCost
-	rolled       map[string]claude.TicketCost // costs with what's under each ticket
-	pastTickets  map[string]pastTicket        // looked up, see lookupTickets
-	ticketsBusy  bool
-	jiraPrefs    jiraPrefs
-	standup      standup.Points
-	standupBusy  bool
-	sessLoaded   bool
-	sessLoading  bool
-	gl           gitlab.Snapshot
-	jira         atlassian.JiraSnapshot
-	conf         atlassian.ConfluenceSnapshot
-	teams        teams.Snapshot
-	tm           *teams.Client
-	postMRs      map[string]bool // done-ness of MRs in Teams posts that claudia doesn't track
-	repos        []repos.Repo
-	ix           index
-	seen         seenStore
-	seenExisted  bool
-	dismissed    dismissed
-	dismissedAt  time.Time
-	vault        *vault.Index
-	vaultNotes   []vault.Note
-	vaultLoading bool
-	vaultAt      time.Time
-	notesPrefs   notesPrefs
-	sessPrefs    sessionPrefs
-	listPrefs    listPrefs
-	brief        brief.Brief
-	briefAt      time.Time
-	briefPending time.Time
-	updateAvail  bool
-	updateAt     time.Time
-	restore      []restoreItem
+	sessions      []row
+	workers       []row // claudia's own runs, only ever shown in the Sessions tab
+	usage         []claude.DayModel
+	usageScanner  *claude.UsageScanner
+	usageLoaded   bool
+	usageLoading  bool
+	usageAt       time.Time
+	ledger        *claude.Ledger
+	costs         map[string]claude.TicketCost
+	rolled        map[string]claude.TicketCost // costs with what's under each ticket
+	pastTickets   map[string]pastTicket        // looked up, see lookupTickets
+	ticketsBusy   bool
+	jiraPrefs     jiraPrefs
+	boardPrefs    boardPrefs
+	boardFocus    bool            // stepped into the Board: h/l move columns, not tabs
+	boardCol      int             // the Board column the cursor is in
+	boardOff      int             // the first column shown when they don't all fit
+	boardCur      [nStages]cursor // each column's cursor while another has it
+	boardRevNeeds int             // review cards that need you, for the subtitle
+	boardLater    int             // Up next tickets folded away as later sprints
+	boardSprint   int             // 0 the current sprint, n the nth future one (f)
+	boardFutures  []string
+	boardNeeds    int // cards that need you, for the tab's badge
+	standup       standup.Points
+	standupBusy   bool
+	sessLoaded    bool
+	sessLoading   bool
+	gl            gitlab.Snapshot
+	jira          atlassian.JiraSnapshot
+	conf          atlassian.ConfluenceSnapshot
+	teams         teams.Snapshot
+	tm            *teams.Client
+	postMRs       map[string]bool // done-ness of MRs in Teams posts that claudia doesn't track
+	repos         []repos.Repo
+	ix            index
+	seen          seenStore
+	seenExisted   bool
+	dismissed     dismissed
+	dismissedAt   time.Time
+	vault         *vault.Index
+	vaultNotes    []vault.Note
+	vaultLoading  bool
+	vaultAt       time.Time
+	notesPrefs    notesPrefs
+	sessPrefs     sessionPrefs
+	listPrefs     listPrefs
+	brief         brief.Brief
+	briefAt       time.Time
+	briefPending  time.Time
+	updateAvail   bool
+	updateAt      time.Time
+	restore       []restoreItem
 
 	busy      [nSources]bool
 	errs      [nSources]error
@@ -235,6 +254,7 @@ func New(opts Options) *Model {
 		opts:       opts,
 		store:      claude.NewStore(claude.DefaultProfiles(), 7*24*time.Hour),
 		jiraPrefs:  loadJiraPrefs(),
+		boardPrefs: loadBoardPrefs(),
 		ledger:     claude.OpenLedger(),
 		vault:      newVault(),
 		notesPrefs: loadNotesPrefs(),
@@ -518,6 +538,11 @@ func (m *Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return mm, cmd
 		}
 	}
+	if m.view == vBoard {
+		if mm, cmd, done := m.boardNav(k); done {
+			return mm, cmd
+		}
+	}
 	switch m.action(k) {
 	case "global.visual":
 		if !visualView(m.view) || m.count() == 0 {
@@ -547,13 +572,11 @@ func (m *Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "global.bottom":
 		c.pos = m.count() - 1
 		return m, nil
-	case "global.next_view", "global.prev_view":
-		ts := tabs()
-		step := 1
-		if m.action(k) == "global.prev_view" {
-			step = len(ts) - 1
-		}
-		m.switchView(ts[(max(0, slices.Index(ts, m.view))+step)%len(ts)])
+	case "global.next_view":
+		m.nextTab(1)
+		return m, nil
+	case "global.prev_view":
+		m.nextTab(-1)
 		return m, nil
 	case "global.assistant":
 		return m.openAssistant()
@@ -591,6 +614,8 @@ func (m *Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.keyNotes(k)
 	case vInbox:
 		return m.keyInbox(k)
+	case vBoard:
+		return m.keyBoard(k)
 	case vUsage:
 		return m.keyUsage(k)
 	case vStandup:
@@ -612,6 +637,7 @@ func (m *Model) switchView(v view) {
 		return
 	}
 	m.view = v
+	m.boardFocus = false
 	m.forItem = ""
 	m.visual = nil
 	m.filter.SetValue("")
@@ -668,6 +694,8 @@ func (m *Model) viewList(h int) string {
 		return m.listNotes(h)
 	case vInbox:
 		return m.listInbox(h)
+	case vBoard:
+		return m.listBoard(h)
 	case vSessions:
 		return m.listSessions(h)
 	case vReview, vMine:
@@ -692,6 +720,8 @@ func (m *Model) viewDetail() string {
 		return m.detailNote()
 	case vInbox:
 		return m.detailInbox()
+	case vBoard:
+		return m.detailBoard()
 	case vSessions:
 		return m.detailSession()
 	case vReview, vMine:
@@ -789,6 +819,8 @@ func (m *Model) badge(v view) string {
 	switch v {
 	case vInbox:
 		n = m.inboxCount()
+	case vBoard:
+		n = m.boardNeeds
 	case vSessions:
 		n = m.countLive()
 	case vReview:
@@ -810,7 +842,7 @@ func (m *Model) viewSourceOf() (source, bool) {
 	switch m.view {
 	case vReview, vMine, vInbox:
 		return srcGitlab, true
-	case vJira, vMentions:
+	case vJira, vMentions, vBoard:
 		return srcJira, true
 	case vConfluence:
 		return srcConfluence, true
@@ -882,6 +914,31 @@ func (m *Model) subtitle() string {
 		return sDim.Render("Jira and Confluence mentions, last 30 days"+m.listMode(vMentions)) + "  " + hint
 	case vConfluence:
 		return sDim.Render("pages you edited recently" + m.listMode(vConfluence))
+	case vBoard:
+		s := "my tickets"
+		if m.boardPrefs.Team {
+			s = "team sprint"
+		}
+		if sp := m.currentSprint(); sp != "" {
+			s += " in " + sp
+		}
+		switch m.boardPrefs.view() {
+		case bvReviews:
+			s = "MRs waiting on your review"
+		case bvAll:
+			s += " and your reviews"
+		}
+		if m.boardPrefs.Done {
+			s += " incl. done"
+		}
+		s += " by stage"
+		hint := sKey.Render(m.key("board.reviews")) + sDim.Render(" view  ") + sKey.Render(m.key("board.team")) + sDim.Render(" mine/team  ") + sKey.Render(m.key("board.done")) + sDim.Render(" done  ") + sKey.Render(m.key("board.later")) + sDim.Render(" next sprint  ")
+		if m.boardFocus {
+			hint += sKey.Render("↑") + sDim.Render(" on a top card steps out")
+		} else {
+			hint += sKey.Render("↓") + sDim.Render(" steps in")
+		}
+		return m.boardViews() + "  " + sDim.Render(s) + "  " + hint
 	case vUsage:
 		layout := "  " + sKey.Render(m.key("usage.layout")) + sDim.Render(" layout")
 		if m.usageByTicket() {
@@ -962,6 +1019,15 @@ func (m *Model) help() [][2]string {
 		return m.hints("mentions.open", "mentions.dismiss", "mentions.ticket", "mentions.reply", "mentions.reply_bg")
 	case vConfluence:
 		return m.hints("confluence.open", "confluence.copy")
+	case vBoard:
+		if !m.boardFocus {
+			return append([][2]string{{"↓", "step in"}}, m.hints("board.reviews", "board.team", "board.done", "board.later")...)
+		}
+		if c, ok := m.currentCard(); ok && c.review() {
+			return m.reviewHints()
+		}
+		return append([][2]string{{m.key("board.left") + "/" + m.key("board.right"), "columns"}},
+			m.hints("board.sessions", "board.claude", "board.claude_bg", "board.open", "board.mr", "board.threads", "board.move", "board.copy")...)
 	case vUsage:
 		return m.hints("usage.layout")
 	case vStandup:
@@ -993,21 +1059,27 @@ func (m *Model) count() int {
 		return len(m.vis.usage)
 	case vStandup:
 		return len(m.vis.standup)
+	case vBoard:
+		if m.boardCol < len(m.vis.board) {
+			return len(m.vis.board[m.boardCol])
+		}
 	}
 	return 0
 }
 
 type visible struct {
-	costRows []costRow
-	inbox    []inboxItem
-	notes    []nrow
-	sessions []srow
-	mrs      []mrRow
-	jira     []jrow
-	mentions []mention
-	pages    []atlassian.Page
-	usage    []usageRow
-	standup  []string
+	board     [][]boardCard // per shown column
+	boardCols []boardCol
+	costRows  []costRow
+	inbox     []inboxItem
+	notes     []nrow
+	sessions  []srow
+	mrs       []mrRow
+	jira      []jrow
+	mentions  []mention
+	pages     []atlassian.Page
+	usage     []usageRow
+	standup   []string
 
 	inboxRows, mrRows, mentionRows, pageRows []lrow
 
@@ -1043,6 +1115,7 @@ func (m *Model) refilter() {
 	if i := slices.IndexFunc(m.vis.sessions, func(r srow) bool { return r.id() == selected }); selected != "" && i >= 0 {
 		m.cur[vSessions].pos = i
 	}
+	m.refilterBoard(match)
 	for v := view(0); v < nViews; v++ {
 		saved := m.view
 		m.view = v

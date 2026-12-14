@@ -63,6 +63,16 @@ func TestWritePreviews(t *testing.T) {
 			m.refilter()
 			return 0
 		}},
+		// Last: what it adds would show in the other views.
+		{"board.svg", vBoard, func(m *Model) int {
+			withConfig(t, func(c *config.Config) {
+				c.RoundedPillsRaw = &square
+				c.Tabs = []string{"Inbox", "Board", "Sessions", "Review", "My MRs", "Jira", "Usage"}
+			})
+			demoBoard(m)
+			m.boardFocus = true // stepped in, so a card and its detail show
+			return m.cur[vBoard].pos
+		}},
 	}
 	for _, s := range shots {
 		m.switchView(s.v)
@@ -152,6 +162,17 @@ func demoLedger(now time.Time) *claude.Ledger {
 		cost("demo-loose", "", 1, 50_000, 3_000_000),
 	})
 	return l
+}
+
+// demoBoard adds what the Board shows beyond the other views: an analysis
+// session and the tickets' own costs.
+func demoBoard(m *Model) {
+	analysis := demoSession("f7a8b9c0-d1e2-4f3a-b4c5-d6e7f8a9b0c1", "work", "billing", "devel", "Analyse ABC-403 PDF totals", "", "claude-opus-5-5", "", 4*time.Hour, 3*time.Hour)
+	analysis.kind = "analysis"
+	m.links.SetTicket(analysis.ID, "ABC-403")
+	m.sessions = append(m.sessions, analysis)
+	m.costs = ticketCosts(m.ledger)
+	m.reindex()
 }
 
 func writeLimits(t *testing.T, p claude.Profile, now time.Time) {

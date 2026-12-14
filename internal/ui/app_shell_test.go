@@ -542,7 +542,7 @@ func TestTabsConfigShell(t *testing.T) {
 		t.Errorf("config.TabNames %v drifted from viewNames %v", config.TabNames, viewNames)
 	}
 	m.switchView(vJira)
-	withConfig(t, func(c *config.Config) { c.Tabs = []string{"usage", "Inbox", "Board", "inbox", "My MRs"} })
+	withConfig(t, func(c *config.Config) { c.Tabs = []string{"usage", "Inbox", "Bored", "inbox", "My MRs"} })
 	pressShell(m, "x")
 	if m.view != vUsage {
 		t.Fatalf("a hidden tab gives way to the first one shown, got %s", viewNames[m.view])

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"cmp"
+	"slices"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -102,6 +103,15 @@ func (m *Model) animates() bool {
 		}
 		for _, it := range m.vis.inbox {
 			if s, ok := m.handling(it); ok && s.working() {
+				return true
+			}
+		}
+	case vBoard:
+		if m.jira.FetchedAt.IsZero() && m.atlErr == nil {
+			return true
+		}
+		for _, col := range m.vis.board {
+			if slices.ContainsFunc(col, func(c boardCard) bool { return c.turn == turnAgent }) {
 				return true
 			}
 		}
