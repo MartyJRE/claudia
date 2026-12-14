@@ -3,7 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
-	"sync"
+	"strings"
 	"testing"
 	"time"
 )
@@ -27,8 +27,9 @@ func fresh(t *testing.T, file string) string {
 			t.Fatal(err)
 		}
 	}
-	once, cfg = sync.Once{}, Config{}
-	t.Cleanup(func() { once, cfg = sync.Once{}, Config{} })
+	reset := func() { loaded, cfg, seen = false, Config{}, nil }
+	reset()
+	t.Cleanup(reset)
 	return home
 }
 
@@ -218,5 +219,54 @@ func TestStandupDefaults(t *testing.T) {
 	}
 	if h, _ := (Standup{Time: "soon"}).At(); h != 9 {
 		t.Error("a bad time")
+	}
+}
+
+func TestReload(t *testing.T) {
+	fresh(t, `{"jira_project": "ABC"}`)
+	write := func(s string) {
+		t.Helper()
+		if err := os.WriteFile(Path(), []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name, file string
+		changed    bool
+		err        string
+		project    string
+	}{
+		{"untouched", `{"jira_project": "ABC"}`, false, "", "ABC"},
+		{"changed", `{"jira_project": "XYZ"}`, true, "", "XYZ"},
+		{"only spaces", `{ "jira_project": "XYZ" }`, false, "", "XYZ"},
+		{"half written", ``, false, "", "XYZ"},
+		{"not JSON", `{"jira_project": "NEW"`, false, "unexpected end", "XYZ"},
+		{"not JSON, told already", `{"jira_project": "NEW"`, false, "", "XYZ"},
+		{"an unknown tab", `{"jira_project": "NEW", "tabs": ["Bored"]}`, false, `"Bored"`, "XYZ"},
+		{"fixed", `{"jira_project": "NEW", "tabs": ["Inbox"]}`, true, "", "NEW"},
+	} {
+		write(c.file)
+		changed, err := Reload()
+		if changed != c.changed || (err == nil) != (c.err == "") || (err != nil && !strings.Contains(err.Error(), c.err)) {
+			t.Errorf("%s: changed %v, %v", c.name, changed, err)
+		}
+		if got := Get(); got.JiraProject != c.project || got.TicketKeys[0] != c.project {
+			t.Errorf("%s: project %q keys %v", c.name, got.JiraProject, got.TicketKeys)
+		}
+	}
+	os.Remove(Path())
+	if changed, err := Reload(); changed || err != nil || Get().JiraProject != "NEW" {
+		t.Errorf("a missing file keeps the config: %v %v", changed, err)
+	}
+}
+
+func TestReloadTellsOfABrokenStart(t *testing.T) {
+	fresh(t, `{"workers": "left"}`)
+	Get()
+	if _, err := Reload(); err == nil {
+		t.Error("a file broken from the start is never mentioned")
+	}
+	if _, err := Reload(); err != nil {
+		t.Error("told twice")
 	}
 }

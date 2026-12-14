@@ -23,13 +23,17 @@ type File struct {
 // Raw reads config.json; a missing or empty file is an empty File.
 func Raw() (File, error) {
 	b, err := os.ReadFile(Path())
-	if errors.Is(err, os.ErrNotExist) || (err == nil && len(bytes.TrimSpace(b)) == 0) {
-		return File{}, nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return File{}, err
 	}
+	return decode(b)
+}
+
+func decode(b []byte) (File, error) {
 	var f File
+	if len(bytes.TrimSpace(b)) == 0 {
+		return f, nil
+	}
 	if err := json.Unmarshal(b, &f.top); err != nil {
 		return File{}, fmt.Errorf("%s: %w", Path(), err)
 	}

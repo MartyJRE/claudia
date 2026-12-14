@@ -4,11 +4,13 @@
 package config
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -195,8 +197,11 @@ const defaultAnalysisPrompt = "Read the Jira issue {key} at {brief} and analyse 
 	"Don't change any files and don't write anything to Jira."
 
 var (
-	once sync.Once
-	cfg  Config
+	mu     sync.Mutex
+	loaded bool
+	cfg    Config
+	// seen is the file as Reload last judged it, good or bad.
+	seen []byte
 )
 
 func Path() string {
@@ -207,84 +212,130 @@ func Path() string {
 	return filepath.Join(home, ".config", "claudia", "config.json")
 }
 
+// Get is the config as last read; Reload takes in a changed file.
 func Get() Config {
-	once.Do(func() {
-		if b, err := os.ReadFile(Path()); err == nil {
-			_ = json.Unmarshal(b, &cfg)
+	mu.Lock()
+	defer mu.Unlock()
+	if !loaded {
+		b, _ := os.ReadFile(Path())
+		cfg, loaded = parse(b), true
+		if check(b) == nil {
+			seen = b
 		}
-		env := func(dst *string, key string) {
-			if v := os.Getenv(key); v != "" {
-				*dst = v
-			}
-		}
-		env(&cfg.GitLabHost, "CLAUDIA_GITLAB_HOST")
-		env(&cfg.AtlassianURL, "ATLASSIAN_BASE_URL")
-		env(&cfg.JiraProject, "CLAUDIA_JIRA_PROJECT")
-		env(&cfg.CodeRoot, "CLAUDIA_CODE_ROOT")
-		env(&cfg.WorkDir, "CLAUDIA_PREFER")
-		env(&cfg.WorkersRaw, "CLAUDIA_WORKERS")
-		if k := os.Getenv("CLAUDIA_JIRA_KEYS"); k != "" {
-			cfg.TicketKeys = strings.Split(k, ",")
-		}
+	}
+	return cfg
+}
 
-		if cfg.GitLabHost == "" {
-			if out, err := exec.Command("glab", "config", "get", "host").Output(); err == nil {
-				cfg.GitLabHost = strings.TrimSpace(string(out))
-			}
+// Reload reads the file again and says whether the config changed. A file that
+// doesn't check out keeps the config as it was, and its error is told once. A
+// missing or empty one is taken for a write under way.
+func Reload() (bool, error) {
+	Get()
+	b, err := os.ReadFile(Path())
+	if err != nil || len(bytes.TrimSpace(b)) == 0 {
+		return false, nil
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if bytes.Equal(b, seen) {
+		return false, nil
+	}
+	seen = b
+	if err := check(b); err != nil {
+		return false, err
+	}
+	c := parse(b)
+	if reflect.DeepEqual(c, cfg) {
+		return false, nil
+	}
+	cfg = c
+	return true, nil
+}
+
+func check(b []byte) error {
+	f, err := decode(b)
+	if err != nil {
+		return err
+	}
+	return Check(f)
+}
+
+// parse reads the file's contents and fills in the environment and defaults.
+func parse(b []byte) Config {
+	var cfg Config
+	_ = json.Unmarshal(b, &cfg)
+	env := func(dst *string, key string) {
+		if v := os.Getenv(key); v != "" {
+			*dst = v
 		}
-		if cfg.GitLabHost == "" {
-			cfg.GitLabHost = "gitlab.com"
+	}
+	env(&cfg.GitLabHost, "CLAUDIA_GITLAB_HOST")
+	env(&cfg.AtlassianURL, "ATLASSIAN_BASE_URL")
+	env(&cfg.JiraProject, "CLAUDIA_JIRA_PROJECT")
+	env(&cfg.CodeRoot, "CLAUDIA_CODE_ROOT")
+	env(&cfg.WorkDir, "CLAUDIA_PREFER")
+	env(&cfg.WorkersRaw, "CLAUDIA_WORKERS")
+	if k := os.Getenv("CLAUDIA_JIRA_KEYS"); k != "" {
+		cfg.TicketKeys = strings.Split(k, ",")
+	}
+
+	if cfg.GitLabHost == "" {
+		if out, err := exec.Command("glab", "config", "get", "host").Output(); err == nil {
+			cfg.GitLabHost = strings.TrimSpace(string(out))
 		}
-		cfg.AtlassianURL = strings.TrimSuffix(cfg.AtlassianURL, "/")
-		if len(cfg.TicketKeys) == 0 && cfg.JiraProject != "" {
-			cfg.TicketKeys = []string{cfg.JiraProject}
+	}
+	if cfg.GitLabHost == "" {
+		cfg.GitLabHost = "gitlab.com"
+	}
+	cfg.AtlassianURL = strings.TrimSuffix(cfg.AtlassianURL, "/")
+	if len(cfg.TicketKeys) == 0 && cfg.JiraProject != "" {
+		cfg.TicketKeys = []string{cfg.JiraProject}
+	}
+	home, _ := os.UserHomeDir()
+	for name, dir := range cfg.Profiles {
+		if strings.HasPrefix(dir, "~/") {
+			cfg.Profiles[name] = filepath.Join(home, dir[2:])
 		}
-		home, _ := os.UserHomeDir()
-		for name, dir := range cfg.Profiles {
-			if strings.HasPrefix(dir, "~/") {
-				cfg.Profiles[name] = filepath.Join(home, dir[2:])
-			}
-		}
-		if strings.HasPrefix(cfg.Vault, "~/") {
-			cfg.Vault = filepath.Join(home, cfg.Vault[2:])
-		}
-		if cfg.VaultProjects == "" {
-			cfg.VaultProjects = "01 - Projects"
-		}
-		cfg.BriefEvery = 2 * time.Hour
-		if v := cfg.BriefEveryRaw; v == "off" || v == "0" {
-			cfg.BriefEvery = 0
-		} else if d, err := time.ParseDuration(v); err == nil && d > 0 {
-			cfg.BriefEvery = d
-		}
-		if cfg.WorkProfile == "" {
-			cfg.WorkProfile = "work"
-		}
-		if cfg.CodeRoot == "" {
-			cfg.CodeRoot = filepath.Join(home, "Documents", "Code")
-		} else if strings.HasPrefix(cfg.CodeRoot, "~/") {
-			cfg.CodeRoot = filepath.Join(home, cfg.CodeRoot[2:])
-		}
-		if cfg.AssistantDir == "" {
-			cfg.AssistantDir = cfg.CodeRoot
-		} else if strings.HasPrefix(cfg.AssistantDir, "~/") {
-			cfg.AssistantDir = filepath.Join(home, cfg.AssistantDir[2:])
-		}
-		if cfg.WorkDir == "" {
-			cfg.WorkDir = "Work"
-		}
-		if cfg.PersonalDir == "" {
-			cfg.PersonalDir = "Personal"
-		}
-		if cfg.ReviewPrompt == "" {
-			cfg.ReviewPrompt = defaultReviewPrompt
-		}
-		if cfg.AnalysisPrompt == "" {
-			cfg.AnalysisPrompt = defaultAnalysisPrompt
-		}
-		if cfg.ImplementationPrompt == "" {
-			cfg.ImplementationPrompt = defaultImplementationPrompt
-		}
-	})
+	}
+	if strings.HasPrefix(cfg.Vault, "~/") {
+		cfg.Vault = filepath.Join(home, cfg.Vault[2:])
+	}
+	if cfg.VaultProjects == "" {
+		cfg.VaultProjects = "01 - Projects"
+	}
+	cfg.BriefEvery = 2 * time.Hour
+	if v := cfg.BriefEveryRaw; v == "off" || v == "0" {
+		cfg.BriefEvery = 0
+	} else if d, err := time.ParseDuration(v); err == nil && d > 0 {
+		cfg.BriefEvery = d
+	}
+	if cfg.WorkProfile == "" {
+		cfg.WorkProfile = "work"
+	}
+	if cfg.CodeRoot == "" {
+		cfg.CodeRoot = filepath.Join(home, "Documents", "Code")
+	} else if strings.HasPrefix(cfg.CodeRoot, "~/") {
+		cfg.CodeRoot = filepath.Join(home, cfg.CodeRoot[2:])
+	}
+	if cfg.AssistantDir == "" {
+		cfg.AssistantDir = cfg.CodeRoot
+	} else if strings.HasPrefix(cfg.AssistantDir, "~/") {
+		cfg.AssistantDir = filepath.Join(home, cfg.AssistantDir[2:])
+	}
+	if cfg.WorkDir == "" {
+		cfg.WorkDir = "Work"
+	}
+	if cfg.PersonalDir == "" {
+		cfg.PersonalDir = "Personal"
+	}
+	if cfg.ReviewPrompt == "" {
+		cfg.ReviewPrompt = defaultReviewPrompt
+	}
+	if cfg.AnalysisPrompt == "" {
+		cfg.AnalysisPrompt = defaultAnalysisPrompt
+	}
+	if cfg.ImplementationPrompt == "" {
+		cfg.ImplementationPrompt = defaultImplementationPrompt
+	}
 	return cfg
 }

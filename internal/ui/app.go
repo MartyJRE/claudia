@@ -85,7 +85,11 @@ func (m *Model) nextTab(d int) {
 	m.switchView(ts[(max(0, slices.Index(ts, m.view))+d+len(ts))%len(ts)])
 }
 
-const detailHeight = 8
+const (
+	detailHeight = 8
+	sessionsFor  = 7 * 24 * time.Hour // how long closed sessions stay listed
+	usageDays    = 31
+)
 
 type row struct {
 	claude.Session
@@ -239,6 +243,7 @@ type Model struct {
 	width, height int
 	plan          *planReview
 	settings      *settingsPage
+	configGen     int // counts config reloads, so answers asked for under an older one are dropped
 	flash         string
 	flashErr      bool
 	flashAt       time.Time
@@ -252,7 +257,7 @@ func New(opts Options) *Model {
 	f.Placeholder = "filter"
 	m := &Model{
 		opts:       opts,
-		store:      claude.NewStore(claude.DefaultProfiles(), 7*24*time.Hour),
+		store:      claude.NewStore(claude.DefaultProfiles(), sessionsFor),
 		jiraPrefs:  loadJiraPrefs(),
 		boardPrefs: loadBoardPrefs(),
 		ledger:     claude.OpenLedger(),
@@ -265,25 +270,20 @@ func New(opts Options) *Model {
 		filter:     f,
 		dismissed:  loadDismissed(),
 	}
-	var problems []string
-	m.km, problems = newKeymap(getConfig().Keys)
 	m.atl, m.atlErr = atlassian.New()
 	m.tm, _ = newTeams()
 	m.standup, _ = standup.Load()
 	m.seen, m.seenExisted = loadSeen()
 	m.loadCaches()
 	m.restore = pendingRestore()
-	m.usageScanner = claude.NewUsageScanner(m.store.Profiles, 31)
+	m.usageScanner = claude.NewUsageScanner(m.store.Profiles, usageDays)
 	m.costs = ticketCosts(m.ledger)
 	m.reloadBrief()
 	if watch.Notifier() == "" {
 		m.setFlash("notifications open Script Editor when clicked: run `claudia setup` once to install the notification helper", true)
 		m.flashAt = time.Now().Add(20 * time.Second)
 	}
-	if len(problems) > 0 {
-		m.setFlash("config keys: "+strings.Join(problems, "; "), true)
-		m.flashAt = time.Now().Add(20 * time.Second)
-	}
+	m.loadKeys()
 	return m
 }
 
@@ -388,7 +388,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.refilter()
 		return m, nil
 	case tickMsg:
-		var cmds []tea.Cmd
+		cmds := []tea.Cmd{m.checkConfig()}
 		if !m.sessLoading {
 			m.sessLoading = true
 			cmds = append(cmds, m.loadSessions())

@@ -49,6 +49,7 @@ type fetched struct {
 	src  source
 	data any
 	err  error
+	gen  int // the configGen it was asked under
 }
 
 type sessionsMsg []row
@@ -112,20 +113,20 @@ func (m *Model) loadSessions() tea.Cmd {
 }
 
 func (m *Model) fetch(src source) tea.Cmd {
-	atl, atlErr, tm := m.atl, m.atlErr, m.tm
+	atl, atlErr, tm, gen := m.atl, m.atlErr, m.tm, m.configGen
 	return func() tea.Msg {
-		f := fetched{src: src}
+		f := fetched{src: src, gen: gen}
 		switch src {
 		case srcGitlab:
 			f.data, f.err = fetchGitlab()
 		case srcJira:
 			if atl == nil {
-				return fetched{src, nil, atlErr}
+				return fetched{src, nil, atlErr, gen}
 			}
 			f.data, f.err = fetchJira(atl)
 		case srcConfluence:
 			if atl == nil {
-				return fetched{src, nil, atlErr}
+				return fetched{src, nil, atlErr, gen}
 			}
 			f.data, f.err = fetchConfluence(atl)
 		case srcRepos:
@@ -171,6 +172,10 @@ func (m *Model) stale(src source) bool {
 
 func (m *Model) applyFetched(f fetched) {
 	m.busy[f.src] = false
+	if f.gen != m.configGen {
+		m.fetchedAt[f.src] = time.Time{}
+		return
+	}
 	m.errs[f.src] = f.err
 	if f.err != nil {
 		m.fetchedAt[f.src] = time.Now() // back off until the next interval

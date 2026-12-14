@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -180,6 +181,7 @@ func Run(makeBrief func()) error {
 		summarizing: make(chan struct{}, 1),
 	}
 	w.atl, _ = atlassian.New()
+	site := config.Get()
 
 	var lastGL, lastJira time.Time
 	lastBrief := time.Now()
@@ -188,6 +190,13 @@ func Run(makeBrief func()) error {
 	}
 	briefing := make(chan struct{}, 1)
 	for {
+		if changed, _ := config.Reload(); changed {
+			now := config.Get()
+			if w.reconfigure(site, now) {
+				lastGL, lastJira = time.Time{}, time.Time{}
+			}
+			site = now
+		}
 		if _, ok := currentBuild(); ok && update.Due(time.Hour) {
 			go checkUpdate()
 		}
@@ -228,6 +237,24 @@ func Run(makeBrief func()) error {
 		case <-time.After(pollEvery):
 		}
 	}
+}
+
+// reconfigure takes in a changed config and says whether GitLab or Jira moved:
+// what's there already on a new site isn't news.
+func (w *watcher) reconfigure(old, now config.Config) bool {
+	if !reflect.DeepEqual(old.Profiles, now.Profiles) {
+		w.store = claude.NewStore(claude.DefaultProfiles(), time.Hour)
+		w.baseline[0] = false
+	}
+	moved := old.JiraProject != now.JiraProject
+	if old.GitLabHost != now.GitLabHost {
+		w.baseline[1], moved = false, true
+	}
+	if old.AtlassianURL != now.AtlassianURL {
+		w.atl, _ = atlassian.New()
+		w.baseline[2], moved = false, true
+	}
+	return moved
 }
 
 func (w *watcher) sessions() {
