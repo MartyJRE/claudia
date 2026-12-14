@@ -146,8 +146,12 @@ func fillBrief(prompt, key, path string, err error) string {
 // askingSession is the ticket's session that waits on you, so going back to it
 // beats starting another.
 func (m *Model) askingSession(key string) (row, bool) {
+	return m.askingAmong(m.ix.TicketSess[key])
+}
+
+func (m *Model) askingAmong(ids []string) (row, bool) {
 	for _, r := range m.sessions {
-		if r.needsYou() && slices.Contains(m.ix.TicketSess[key], r.ID) {
+		if r.needsYou() && slices.Contains(ids, r.ID) {
 			return r, true
 		}
 	}

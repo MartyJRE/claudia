@@ -44,6 +44,7 @@ switches between those sessions.
 | 8 | Notes | Your Obsidian vault as a folder tree, or recently edited first |
 | 9 | Usage | Tokens and API-equivalent cost per day or per ticket, plan limits |
 | `tab` | Standup | What you did since the last standup, what's on today, what's blocked |
+| | Board | Your tickets and reviews as a kanban by stage; off unless `tabs` lists it, see [Board](#board) |
 
 Every view lists its keys in the footer, and every key can be rebound (see
 `keys` under [Configuration](#configuration)).
@@ -84,6 +85,44 @@ sessions a keypress from coming back.
 `S` tiles the marked sessions (plus the one under the cursor) into one window in
 a `splits` tmux session and takes you there; closing one re-tiles the rest. `U`
 sends each back to a window of its own in the session it came from.
+
+## Board
+
+<img src="assets/board.svg" width="860" alt="Board: tickets in columns by stage, each saying whose turn it is">
+
+The Board is off by default. Turn it on by naming it in `tabs`, e.g.
+`["Inbox", "Board", "Sessions", "Review", "My MRs", "Jira"]`. It only shows where
+things stand: it starts nothing and writes nothing on its own.
+
+Your sprint's tickets sit in columns: Up next, Plan, Building, Review, Merge, QA,
+and Done with `d`. No stage is stored. Each refresh works it out, first match from
+the right:
+
+| Column | When |
+|---|---|
+| QA | An MR is merged and none is open |
+| Merge | An MR is approved, its pipeline is green and no threads are open |
+| Review | An MR is open |
+| Building | A draft MR, an implementation, fix or test session, or Claude at work on the ticket's branch |
+| Plan | An analysis session or a plan |
+
+The Jira status counts too, since merged MRs drop out of GitLab's list after a few
+days: a ticket goes to the further of the two. `board.statuses` pins a status to a
+column.
+
+Each card says whose turn it is. `◆ needs you` means a session asks, or the Inbox
+has something for the ticket; these go first. Otherwise it's Claude at work,
+`⧗ waiting` on someone else, or yours, with the next step. The last line has the
+ticket's cost so far, its sessions and its MRs.
+
+`r` cycles between Tickets, Reviews and All. Reviews are cards of their own, one
+per open MR where you're a reviewer: Requested, Reviewing, Check findings, Waiting
+on author, and Done once you approve. On All they join the ticket columns.
+
+←/→ switch tabs as anywhere else until `↓` steps into the board; then they move
+between columns, and `↑` on a top card (or `esc`) steps back out. `enter` goes to
+the card's session, `c` starts Claude on it, `o` opens it, `m` moves the ticket in
+Jira. `a` shows the team's sprint, and `f` steps through the coming sprints.
 
 ## My MRs, Jira and Usage
 
@@ -359,7 +398,10 @@ by an environment variable are shown but can't be changed there.
   `general`, `continue`, `test`, `review`, `fix`, `reply`. `{key}`, `{summary}`
   and `{verb}` are filled in. Without it, sessions are named `<verb>: <summary>`.
 - `tabs` lists the tabs shown, in order, e.g. `["Inbox", "Sessions", "Review",
-  "My MRs", "Usage"]`; digits follow that order. Without it, every tab shows.
+  "My MRs", "Usage"]`; digits follow that order. Without it, every tab but the
+  Board shows.
+- `board.statuses` pins tickets in a Jira status to a Board column, e.g.
+  `{"Ready for QA": "QA", "Blocked": "Up next"}`, over the column claudia works out.
 - `brief_every` is how often the Inbox brief is rewritten (default `2h`, `off`
   to disable).
 - `rounded_pills: false` draws pills and tabs square, for fonts without the Nerd

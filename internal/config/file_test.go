@@ -103,7 +103,7 @@ func TestSaveRejects(t *testing.T) {
 	if err := CheckTabs([]string{"inbox", " My MRs "}); err != nil {
 		t.Errorf("tabs any case: %v", err)
 	}
-	if err := CheckTabs([]string{"Inbox", "Board"}); err == nil || !strings.Contains(err.Error(), `"Board"`) {
+	if err := CheckTabs([]string{"Inbox", "Bored"}); err == nil || !strings.Contains(err.Error(), `"Bored"`) {
 		t.Errorf("an unknown tab: %v", err)
 	}
 }
