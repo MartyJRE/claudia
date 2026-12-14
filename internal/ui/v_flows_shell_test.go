@@ -118,6 +118,13 @@ func TestFlowsPipelinesShell(t *testing.T) {
 		selectFlowShell(t, m, key)
 		containsAllShell(t, key, screenShell(m), want...)
 	}
+	s1, _ := m.flowDB()
+	time.Sleep(2 * time.Millisecond)
+	fixed, _ := s1.Start(flow.Run{Ticket: "ABC-5", Flow: "hot", Step: "implement"})
+	_ = s1.Set(fixed.ID, flow.Done, "ok")
+	m.checkFlows()
+	selectFlowShell(t, m, "ABC-5")
+	containsAllShell(t, "held back", screenShell(m), "next: db check", "db check is held back: 1 running, the limit is 1")
 	m.height = 24
 	selectFlowShell(t, m, "ABC-2")
 	containsAllShell(t, "short", screenShell(m), "ABC-2  analyse asks: A or B?", "draft an answer")

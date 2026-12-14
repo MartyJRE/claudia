@@ -604,7 +604,7 @@ func (m *Model) drawStrip(c *canvas, y int) {
 	if text, _, pending := r.p.Pending(); pending {
 		x = c.put(x, y, cut(oneLine(text), room), stageColor[g.State])
 	} else if !r.queued() {
-		x = c.put(x, y, cut(g.Step.Name+": "+m.stepText(g), room), cText)
+		x = c.put(x, y, cut(cmp.Or(m.held(r), g.Step.Name+": "+m.stepText(g)), room), cText)
 	}
 	if act != "" {
 		x = c.pill(x+2, y, m.key("flows.claude"), cPurple)
@@ -676,6 +676,9 @@ func (m *Model) drawActivity(c *canvas, x, y, w, h int, r flowRow) {
 			row++
 		}
 	}
+	if why := m.held(r); why != "" && row <= last {
+		c.put(x+3, row, cut(why, w-6), cDim)
+	}
 	if act := m.flowAction(r); act != "" && h > 5 {
 		col := cPurple
 		if r.p.NeedsYou() {
@@ -684,6 +687,20 @@ func (m *Model) drawActivity(c *canvas, x, y, w, h int, r flowRow) {
 		z := c.pill(x+3, y+h-2, " "+m.key("flows.claude")+" ", col)
 		c.put(z+1, y+h-2, cut(act, x+w-z-4), cBright, true)
 	}
+}
+
+// held says why the ticket's automatic next step hasn't started.
+func (m *Model) held(r flowRow) string {
+	g := r.p.At()
+	if r.queued() || g.State != flow.Todo || g.Step.Start != flow.Auto {
+		return ""
+	}
+	room := flow.Room{Usage: m.flowUse[r.flow.ID]}
+	room.Running, room.UnderWay = m.flows.Load(r.flow, m.flowTicket)
+	if d := m.flows.May(r.flow, m.flowTicket(r.key), false, room); !d.OK {
+		return g.Step.Name + " is held back: " + d.Why
+	}
+	return g.Step.Name + " starts any moment"
 }
 
 // flowAction is what c does on the ticket.
