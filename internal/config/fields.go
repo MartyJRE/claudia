@@ -78,6 +78,9 @@ var Fields = []Field{
 	{Key: "teams.mail.rules", Group: "Teams", Label: "mail rules", Kind: KindJSON,
 		Help: "list mail regardless of recipients when the sender or subject contains the text", Example: `[{"from": "boss@"}, {"subject": "Approval"}]`},
 
+	{Key: "board.statuses", Group: "Board", Label: "statuses", Kind: KindJSON,
+		Default: "worked out from MRs and sessions", Help: "puts a Jira status in a Board column: Up next, Plan, Building, Review, Merge, QA or Done",
+		Example: `{"Ready for QA": "QA", "Blocked": "Up next"}`},
 	{Key: "standup.meeting", Group: "Standup", Label: "meeting", Kind: KindString,
 		Default: "standup", Help: "a word in your standup's title in the calendar; Yesterday starts at the last one"},
 	{Key: "standup.time", Group: "Standup", Label: "time", Kind: KindString,
@@ -96,7 +99,7 @@ var Fields = []Field{
 	{Key: "workers", Group: "UI", Label: "workers", Kind: KindString, Env: "CLAUDIA_WORKERS",
 		Default: "hidden", Help: "claudia's own background claude runs (brief, summaries) in the Sessions tab: hidden, top or bottom"},
 	{Key: "tabs", Group: "UI", Label: "tabs", Kind: KindJSON,
-		Default: "all of them", Help: "the tabs shown, in order: Inbox, Sessions, Review, My MRs, Jira, Mentions, Confluence, Notes, Usage, Standup",
+		Default: "all but Board", Help: "the tabs shown, in order: Inbox, Board, Sessions, Review, My MRs, Jira, Mentions, Confluence, Notes, Usage, Standup",
 		Example: `["Inbox", "Sessions", "Review", "My MRs", "Jira", "Usage"]`},
 	{Key: "keys", Group: "UI", Label: "keys", Kind: KindJSON,
 		Help: "rebinds actions to a key or a list of keys; claudia keys lists the actions", Example: `{"sessions.close": "ctrl+w"}`},

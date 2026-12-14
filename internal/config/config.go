@@ -79,11 +79,18 @@ type Config struct {
 	// WorkersRaw places claudia's own headless claude runs (brief, summaries)
 	// in the Sessions tab: "hidden" (the default), "top" or "bottom".
 	WorkersRaw string `json:"workers"`
-	// Tabs are the tabs shown, in order, by name; empty shows them all.
+	// Tabs are the tabs shown, in order, by name; empty shows all but the Board.
 	Tabs []string `json:"tabs"`
 	// Teams links review requests posted in a Teams channel to their MRs.
 	Teams   Teams   `json:"teams"`
+	Board   Board   `json:"board"`
 	Standup Standup `json:"standup"`
+}
+
+type Board struct {
+	// Statuses puts the tickets in a Jira status into a Board column by name,
+	// e.g. {"Ready for QA": "QA"}, over the column claudia would work out.
+	Statuses map[string]string `json:"statuses"`
 }
 
 type Standup struct {
