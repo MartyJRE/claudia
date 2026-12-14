@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -185,5 +186,114 @@ func TestReportStepShell(t *testing.T) {
 		if err := ReportStep(c[0], c[1]); err == nil || !strings.Contains(err.Error(), c[2]) {
 			t.Errorf("%v: %v", c, err)
 		}
+	}
+}
+
+func flowItemShell(t *testing.T, m *Model) inboxItem {
+	t.Helper()
+	for _, it := range m.vis.inbox {
+		if it.kind == kFlow {
+			return it
+		}
+	}
+	t.Fatal("no workflow item in the inbox")
+	return inboxItem{}
+}
+
+func TestFlowInboxShell(t *testing.T) {
+	m := newModelShell(t)
+	plugShell(t, m, map[string]string{"hot.json": hotTubShell})
+	dir := t.TempDir()
+	s, _ := m.flowDB()
+	sid := m.sessions[0].ID // it waits on a prompt, so it has an item of its own
+	r, _ := s.Start(flow.Run{Ticket: "ABC-1", Flow: "hot", Step: "analyse", Session: sid, Dir: dir})
+	_ = s.Set(r.ID, flow.Waiting, "A or\nB?")
+	m.checkFlows()
+	it := flowItemShell(t, m)
+	if it.text != "analyse asks: A or B?" || it.ticket != "ABC-1" || it.where != "Hot tub" {
+		t.Errorf("%+v", it)
+	}
+	for _, o := range m.vis.inbox {
+		if o.kind == kClaude && o.sess.ID == sid {
+			t.Error("the asking session is listed twice")
+		}
+	}
+	if c := m.CtlInbox(sid); !strings.Contains(func() string {
+		var ks []string
+		for _, x := range c {
+			if x.ThisSession {
+				ks = append(ks, x.Kind)
+			}
+		}
+		return strings.Join(ks, " ")
+	}(), "flow") {
+		t.Errorf("ctl inbox: %+v", c)
+	}
+	var went []string
+	fake(t, &switchClient, func(target string) error { went = append(went, target); return nil })
+	t.Setenv("TMUX", "x")
+	m.openFlowItem(it)
+	m.claudeForFlow(it)
+	if strings.Join(went, " ") != "work:3.0 work:3.0" {
+		t.Errorf("a question is answered in its session: %v", went)
+	}
+
+	m.dismissed.toggle(it.id)
+	m.refilter()
+	for _, o := range m.vis.inbox {
+		if o.kind == kFlow {
+			t.Error("snoozed")
+		}
+	}
+	_ = s.Set(r.ID, flow.Done, "plan ready")
+	m.checkFlows()
+	it = flowItemShell(t, m)
+	if it.text != "start implement? analyse: plan ready" {
+		t.Errorf("%q", it.text)
+	}
+	m.switchView(vInbox)
+	m.cur[vInbox].pos = slices.IndexFunc(m.vis.inboxRows, func(r lrow) bool { return !r.header() && m.vis.inbox[r.item].kind == kFlow })
+	containsAllShell(t, "detail", screenShell(m), "✓ analyse", "◆ implement", "· db check", "○ test plan")
+	var started []launch.Spec
+	fake(t, &startSession, func(sp launch.Spec) (string, error) { started = append(started, sp); return "work:9", nil })
+	m.Update(pressShell(m, "c")())
+	if len(started) != 1 || started[0].Dir != dir || !strings.HasPrefix(started[0].Name, "implement") {
+		t.Errorf("c approves: %+v", started)
+	}
+	m.jira.Sprint[0].Category = "done"
+	_ = s.Set(started[0].Run, flow.Failed, "x")
+	m.reindex()
+	m.checkFlows()
+	for _, o := range m.vis.inbox {
+		if o.kind == kFlow {
+			t.Error("a closed ticket needs nothing")
+		}
+	}
+}
+
+func TestFlowReportedInboxShell(t *testing.T) {
+	m := newModelShell(t)
+	dir := t.TempDir()
+	plugShell(t, m, map[string]string{"fac.json": `{"label": "Factory", "dir": "` + dir + `", "status": ["x"]}`})
+	m.flows.Report = []flow.Reported{{Flow: "fac", Ticket: "ABC-1", Step: "gate", State: flow.Waiting, Ask: "approve?", URL: "https://gate"}}
+	m.refilter()
+	it := flowItemShell(t, m)
+	var started []launch.Spec
+	fake(t, &startSession, func(sp launch.Spec) (string, error) { started = append(started, sp); return "work:9", nil })
+	m.claudeForFlow(it)
+	if len(started) != 1 || started[0].Dir != dir || !strings.Contains(started[0].Args[len(started[0].Args)-1], "> approve?") {
+		t.Errorf("a factory's question gets a drafted answer: %+v", started)
+	}
+	if _, cmd := m.openFlowItem(it); cmd == nil {
+		t.Error("enter opens its link")
+	}
+	it.flow.Stages[0].URL = ""
+	if m.openFlowItem(it); !strings.Contains(m.flash, "isn't around") {
+		t.Errorf("flash %q", m.flash)
+	}
+	m.flows.Report[0].State = flow.Failed
+	m.refilter()
+	if _, cmd := m.claudeForFlow(flowItemShell(t, m)); cmd == nil {
+		t.Error("a step claudia can't start opens instead")
 	}
 }

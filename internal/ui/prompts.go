@@ -329,6 +329,9 @@ func (m *Model) claudeForInbox(it inboxItem) (tea.Model, tea.Cmd) {
 		m.answerInvite(it.tw)
 	case kMail:
 		return m.replyToMail(it.tw)
+	case kFlow:
+		m.forItem = ""
+		return m.claudeForFlow(it)
 	}
 	return m, nil
 }

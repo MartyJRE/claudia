@@ -197,6 +197,10 @@ is under way its next step is preselected. A step's session ends by reporting
 `claudia ctl step done|ask|failed "<text>"`, which is what moves the ticket on.
 Run a step again and what came after it counts as not done.
 
+What a step asks, its failures and the steps waiting for your OK are in the
+Inbox as `flow` items: `enter` goes to the session, `c` approves the next step or
+tries a failed one again. A session that stops without a report counts as asking.
+
 | Step | |
 |---|---|
 | `prompt` | What the session starts with; `{key}` is the ticket, `{brief}` the file its description was exported to |
@@ -208,6 +212,17 @@ A workflow can also set `dir` (where every step runs, else you pick a repo for
 the first one and the rest follow it), `profile` (a Claude profile by name) and
 `launcher`, a command that runs in `claude`'s place and gets its arguments, e.g.
 `["scripts/start.sh", "bot-1"]` in `dir`.
+
+A process that runs elsewhere, say a bot with a queue of its own, plugs in with
+`"status": ["my-status"]`: a command, found next to the workflow files or on
+PATH, that claudia runs every minute and that prints where each ticket stands:
+
+```json
+[{"ticket": "ABC-12", "step": "review", "state": "waiting", "ask": "Merge it?", "url": "https://…", "since": "2026-12-01T10:00:00Z"}]
+```
+
+`state` is `running`, `waiting`, `done` or `failed`; `ask`, `url` and `since` are
+optional. Its questions reach the Inbox the same way, and `c` drafts your answer.
 
 Posts are signed "Written by Claude, reviewed by &lt;you&gt;", or "not reviewed by a
 person" when the step posts by itself. `"mark": false` leaves that out, and

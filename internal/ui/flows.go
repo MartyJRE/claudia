@@ -4,11 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/MartyJRE/claudia/internal/claude"
 	"github.com/MartyJRE/claudia/internal/flow"
@@ -20,12 +22,13 @@ import (
 // checkFlows takes in workflow files that changed while claudia runs.
 func (m *Model) checkFlows() {
 	changed, err := flow.Reload()
+	before := m.flows
 	if err != nil {
 		m.setFlash("workflow left out: "+strings.ReplaceAll(err.Error(), "\n", "; "), true)
 		m.flashAt = time.Now().Add(20 * time.Second)
 	}
 	m.loadFlows()
-	if changed {
+	if changed || !reflect.DeepEqual(before, m.flows) {
 		m.refilter()
 	}
 }
@@ -39,6 +42,7 @@ func (m *Model) loadFlows() {
 	}
 	if s, err := m.flowDB(); err == nil {
 		m.flows = s.State()
+		m.flows.Report = flow.LoadReports().All(flow.All())
 	}
 }
 
@@ -206,6 +210,104 @@ func (m *Model) stepCmd(f flow.Flow, i int, key, summary, dir string, p claude.P
 		_ = links.SetTicket(sp.ID, key)
 		return startMsg{sp, bg}
 	}
+}
+
+// flowItems are the tickets whose workflow waits on you. taken are the sessions
+// they speak for, which then need no item of their own.
+func (m *Model) flowItems() (out []inboxItem, taken []string) {
+	for _, f := range flow.All() {
+		for _, key := range m.flows.Tickets(f.ID) {
+			p := m.progress(f, key)
+			text, since, ok := p.Pending()
+			if is, known := m.ix.Issues[key]; !ok || known && is.Category == "done" {
+				continue
+			}
+			g := p.At()
+			if g.State != flow.Approve {
+				taken = append(taken, g.Run.Session)
+			}
+			out = append(out, inboxItem{id: p.PendingID(), kind: kFlow, where: f.Label, who: "claude", text: oneLine(text), since: since, url: g.URL, ticket: key, flow: p})
+		}
+	}
+	return out, taken
+}
+
+// openFlowItem goes to what the item is about: the session that asks or
+// failed, the one whose result you approve, or the link the workflow gave.
+func (m *Model) openFlowItem(it inboxItem) (tea.Model, tea.Cmd) {
+	g := it.flow.At()
+	if g.State == flow.Approve {
+		g, _ = it.flow.Before()
+	}
+	if r, ok := m.sessionByID(g.Run.Session); ok {
+		return m.jumpTo(r)
+	}
+	url := g.URL
+	if url == "" && m.atl != nil {
+		url = m.atl.IssueURL(it.ticket)
+	}
+	if url == "" {
+		m.setFlash("the session isn't around any more", true)
+		return m, nil
+	}
+	return m, openURL(url)
+}
+
+// claudeForFlow approves a step, tries a failed one again or answers a question.
+func (m *Model) claudeForFlow(it inboxItem) (tea.Model, tea.Cmd) {
+	p := it.flow
+	i, _ := p.Next()
+	g := p.Stages[i]
+	if g.State != flow.Waiting {
+		if i >= len(p.Flow.Steps) {
+			return m.openFlowItem(it) // a step only the status command knows
+		}
+		return m.runStep(p.Flow, i, it.ticket, "")
+	}
+	if _, ok := m.sessionByID(g.Run.Session); ok {
+		return m.openFlowItem(it)
+	}
+	prompt := fmt.Sprintf("The workflow %q asks about %s, at its step %q:\n\n> %s\n\n", p.Flow.Label, it.ticket, g.Step.Name, strings.ReplaceAll(g.Run.Text, "\n", "\n> "))
+	if g.URL != "" {
+		prompt += "It's about " + g.URL + ". "
+	}
+	prompt += "Look into what's needed to answer, starting from this directory and the Jira issue, and draft my answer. Don't change any files, post anything or answer it for me; show me the draft."
+	answer := func(m *Model, dir string, prof claude.Profile) (tea.Model, tea.Cmd) {
+		sp, id := launch.New(dir, prof, m.sessionTitle("reply", "answer", it.ticket, ""), prompt)
+		sp.Kind = "reply"
+		_ = m.links.SetTicket(id, it.ticket)
+		return m.start(sp)
+	}
+	if d := p.Flow.Dir; d != "" {
+		return answer(m, d, launch.ProfileFor(d, m.store.Profiles))
+	}
+	m.pickTicketRepo(it.ticket, "answer on "+it.ticket+" in", answer)
+	return m, nil
+}
+
+var stageGlyph = map[string]string{flow.Done: "✓", flow.Running: "●", flow.Waiting: "◆", flow.Approve: "◆", flow.Failed: "✗", flow.Todo: "○", flow.Skipped: "·"}
+
+func stageStyle(state string) lipgloss.Style {
+	switch state {
+	case flow.Done:
+		return lipgloss.NewStyle().Foreground(green)
+	case flow.Running:
+		return lipgloss.NewStyle().Foreground(blue)
+	case flow.Waiting, flow.Approve:
+		return lipgloss.NewStyle().Foreground(yellow)
+	case flow.Failed:
+		return lipgloss.NewStyle().Foreground(red)
+	}
+	return sDim
+}
+
+// flowLine is the ticket's steps on one line.
+func flowLine(p flow.Progress) string {
+	var out []string
+	for _, g := range p.Stages {
+		out = append(out, stageStyle(g.State).Render(stageGlyph[g.State]+" "+g.Step.Name))
+	}
+	return strings.Join(out, sDim.Render("  ─  "))
 }
 
 func (m *Model) sessionByID(id string) (row, bool) {

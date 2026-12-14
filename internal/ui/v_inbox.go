@@ -12,6 +12,7 @@ import (
 
 	"github.com/MartyJRE/claudia/internal/brief"
 	"github.com/MartyJRE/claudia/internal/claude"
+	"github.com/MartyJRE/claudia/internal/flow"
 	"github.com/MartyJRE/claudia/internal/gitlab"
 	"github.com/MartyJRE/claudia/internal/teams"
 )
@@ -27,6 +28,7 @@ const (
 	kTeams
 	kInvite
 	kMail
+	kFlow
 )
 
 var kindLabel = map[inboxKind]string{
@@ -38,6 +40,7 @@ var kindLabel = map[inboxKind]string{
 	kTeams:   "teams",
 	kInvite:  "invite",
 	kMail:    "mail",
+	kFlow:    "flow",
 }
 
 // inboxItem is anything someone (or a session) is waiting on you for.
@@ -54,6 +57,7 @@ type inboxItem struct {
 	sess   row
 	ment   mention
 	tw     teams.Waiting
+	flow   flow.Progress
 }
 
 // key names the item apart from its version, so the sessions started for it
@@ -164,8 +168,10 @@ func (m *Model) inbox() []inboxItem {
 		}
 		out = append(out, inboxItem{id: "tm:" + w.Ref, kind: k, where: w.Where, who: w.From, text: text, since: since, url: w.WebURL, tw: w})
 	}
+	flows, taken := m.flowItems()
+	out = append(out, flows...)
 	for _, r := range m.sessions {
-		if !r.needsYou() {
+		if !r.needsYou() || slices.Contains(taken, r.ID) {
 			continue
 		}
 		text := r.Name()
@@ -232,6 +238,8 @@ func kindStyle(k inboxKind) lipgloss.Style {
 		return lipgloss.NewStyle().Foreground(red)
 	case kMail:
 		return lipgloss.NewStyle().Foreground(lipgloss.Color("#f5a3c7"))
+	case kFlow:
+		return lipgloss.NewStyle().Foreground(lipgloss.Color("#7fd1ae"))
 	}
 	return lipgloss.NewStyle().Foreground(green)
 }
@@ -321,6 +329,8 @@ func (m *Model) detailInbox() string {
 				lines = append(lines, threadLine(t))
 			}
 		}
+	case kFlow:
+		lines = append(lines, sText.Render(it.text), flowLine(it.flow))
 	case kClaude:
 		if it.sess.Transcript != nil && it.sess.LastPrompt != "" {
 			lines = append(lines, sDim.Render("› ")+sText.Render(oneLine(it.sess.LastPrompt)))
@@ -358,6 +368,8 @@ func (m *Model) keyInbox(k string) (tea.Model, tea.Cmd) {
 		switch it.kind {
 		case kClaude:
 			return m.jumpTo(it.sess)
+		case kFlow:
+			return m.openFlowItem(it)
 		case kReview, kThreads:
 			m.seen.mark(it.mr)
 		}

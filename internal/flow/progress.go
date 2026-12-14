@@ -1,6 +1,8 @@
 package flow
 
 import (
+	"fmt"
+	"hash/fnv"
 	"slices"
 	"time"
 )
@@ -138,6 +140,52 @@ func (p Progress) LastDir(i int) string {
 		}
 	}
 	return ""
+}
+
+// Pending is what the ticket waits on you for, in a line, and since when.
+func (p Progress) Pending() (text string, since time.Time, ok bool) {
+	if !p.NeedsYou() {
+		return "", time.Time{}, false
+	}
+	g := p.At()
+	switch g.State {
+	case Waiting:
+		return g.Step.Name + " asks: " + g.Run.Text, g.Run.Updated, true
+	case Failed:
+		return g.Step.Name + " failed: " + g.Run.Text, g.Run.Updated, true
+	}
+	text = "start " + g.Step.Name + "?"
+	if prev, ok := p.Before(); ok {
+		since = prev.Run.Finished
+		if prev.Run.Text != "" {
+			text += " " + prev.Step.Name + ": " + prev.Run.Text
+		}
+	}
+	return text, since, true
+}
+
+// Before is the last done step ahead of the one the ticket is at.
+func (p Progress) Before() (Stage, bool) {
+	i, more := p.Next()
+	if !more {
+		i = len(p.Stages)
+	}
+	for i--; i >= 0; i-- {
+		if p.Stages[i].State == Done {
+			return p.Stages[i], true
+		}
+	}
+	return Stage{}, false
+}
+
+// PendingID names what the ticket waits for, so a new question is told from
+// one you've seen.
+func (p Progress) PendingID() string {
+	text, _, _ := p.Pending()
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(text))
+	g := p.At()
+	return fmt.Sprintf("flow:%s:%s:%s:%d:%s:%x", p.Flow.ID, p.Ticket, g.Step.Name, g.Round, g.State, h.Sum32())
 }
 
 // Tickets are those with runs or reports in the flow, newest first.
