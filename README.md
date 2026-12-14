@@ -456,9 +456,10 @@ Only unread mail from the last two weeks counts.
 ```sh
 claudia teams waiting                       # chats, @mentions, invites and mail waiting on you, as JSON
 claudia teams show <ref>                    # the conversation, oldest first, with its files
-claudia teams posts [--mr <url>]            # review-channel posts, or the ones about an MR
+claudia teams posts [--mr <url>]            # review-channel posts, or the ones about an MR; my_reactions are yours
 claudia teams reply <ref|mr-url> <text>     # into the chat or thread
 claudia teams react <ref|mr-url> ✅
+claudia teams unreact <ref|mr-url> ✅       # take your reaction off
 claudia teams chat <who>[,<who>] <text>     # start a chat (names or emails); several make a group
 claudia teams post <Team/Channel> <text>    # start a new thread in a channel
 claudia teams who <name|email>              # find a person
