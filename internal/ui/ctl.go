@@ -61,6 +61,7 @@ func Headless() *Model {
 		m.vault.Refresh()
 		m.vaultNotes = m.vault.All()
 	}
+	state.Load(reportsFile, &m.reports)
 	m.reindex()
 	return m
 }
@@ -85,6 +86,8 @@ func (m *Model) linked(it inboxItem, sid string) bool {
 		return false
 	case it.kind == kClaude:
 		return it.sess.ID == sid
+	case it.kind == kReport:
+		return it.rep.To == sid
 	case it.mr.WebURL != "":
 		for _, u := range m.ix.SessionMRs[sid] {
 			if u == it.mr.WebURL {

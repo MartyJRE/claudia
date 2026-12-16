@@ -137,3 +137,90 @@ func TestLaunchFailuresFull(t *testing.T) {
 		t.Errorf("no handover note and no empty prompt: %q", sp.Args)
 	}
 }
+
+func TestReportFull(t *testing.T) {
+	launchSetup(t)
+	dir := t.TempDir()
+	out, err := Launch(LaunchOpts{Dir: dir, Name: "claudia: mentions", Prompt: "do it"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Report("done"); err == nil || !strings.Contains(err.Error(), "wasn't started with `ctl launch`") {
+		t.Errorf("the parent has no one to report to: %v", err)
+	}
+
+	parent := claude.Session{ID: "parent", Live: &claude.Live{PID: 10, Cwd: "/code/messaging"}}
+	child := claude.Session{ID: out.SessionID, Live: &claude.Live{PID: 11, Cwd: dir}}
+	panes := map[int]tmux.Pane{10: {ID: "%5", Session: "messaging", Window: "1", Index: "0"}, 11: {ID: "%6", Session: "claudia-dev", Window: "4", Index: "0"}}
+	fakeSessions(t, []claude.Session{parent, child}, panes, nil)
+	t.Setenv("TMUX_PANE", "%6")
+	if err := Report("  "); err == nil || !strings.Contains(err.Error(), "say it in a line") {
+		t.Errorf("empty report: %v", err)
+	}
+	if err := Report("first try"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Report("MR !12 is up, @channel mentions work"); err != nil {
+		t.Fatal(err)
+	}
+	var reps []report
+	if state.Load(reportsFile, &reps); len(reps) != 1 || reps[0].To != "parent" || reps[0].From != out.SessionID || reps[0].Text != "MR !12 is up, @channel mentions work" {
+		t.Errorf("the latest report per session: %+v", reps)
+	}
+
+	t.Setenv("TMUX_PANE", "%5")
+	m := Headless()
+	h := m.CtlHere(m.sessions[0])
+	if len(h.Items) != 1 || h.Items[0].Kind != "report" || h.Items[0].Text != "MR !12 is up, @channel mentions work" {
+		t.Errorf("the parent's here shows the report: %+v", h.Items)
+	}
+	if h := m.CtlHere(m.sessions[1]); len(h.Items) != 0 {
+		t.Errorf("not the child's: %+v", h.Items)
+	}
+
+	// A session launched from a shell reports to no session, but still to the inbox.
+	fakeSessions(t, []claude.Session{{ID: "loner", Live: &claude.Live{PID: 12, Cwd: dir}}}, map[int]tmux.Pane{12: {ID: "%7"}}, nil)
+	t.Setenv("TMUX_PANE", "%7")
+	t.Setenv(launch.LaunchedByEnv, "shell")
+	if err := Report("done too"); err != nil {
+		t.Fatal(err)
+	}
+	if state.Load(reportsFile, &reps); len(reps) != 2 || reps[1].To != "" {
+		t.Errorf("from a shell: %+v", reps)
+	}
+}
+
+func TestReportInboxShell(t *testing.T) {
+	m := newModelShell(t)
+	parent := m.sessions[0]
+	parent.pane = &tmux.Pane{ID: "%5", Session: "messaging", Window: "1", Index: "0"}
+	m.sessions[0] = parent
+	state.Save(reportsFile, []report{{From: "gone", FromName: "claudia: mentions", To: parent.ID, Text: "MR !12 is up\nall green", At: parent.LastActive()}})
+	m.checkReports()
+	var it inboxItem
+	for _, x := range m.inbox() {
+		if x.kind == kReport {
+			it = x
+		}
+	}
+	if it.where != "claudia: mentions" || it.text != "MR !12 is up all green" || it.sess.ID != parent.ID {
+		t.Fatalf("item %+v", it)
+	}
+	m.filter.SetValue("all green")
+	m.refilter()
+	if d := m.detailInbox(); !strings.Contains(d, "all green") || !strings.Contains(d, "for: ") {
+		t.Errorf("detail %q", d)
+	}
+	before := m.reportsAt
+	m.checkReports()
+	if !m.reportsAt.Equal(before) {
+		t.Error("an unchanged file isn't read again")
+	}
+	if r, ok := m.openReport(it); !ok || r.ID != parent.ID {
+		t.Errorf("opens the session that launched it: %v %v", r.ID, ok)
+	}
+	it.rep.To = "nobody"
+	if _, ok := m.openReport(it); ok {
+		t.Error("neither session runs")
+	}
+}

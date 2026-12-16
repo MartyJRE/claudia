@@ -27,6 +27,8 @@ const ctlHelp = `claudia ctl: operate claudia from a shell, e.g. from inside a C
                        open a new claudia session in <path> with the prompt from a file or
                        stdin ("-"), in the background unless --go; prints JSON. Only when the
                        user asks for it; a session launched this way can't launch more
+  report "<text>"      from a session started with launch: tell the session that launched
+                       it how it went (claudia's inbox and that session's "here")
 `
 
 func ctl(args []string) error {
@@ -94,6 +96,12 @@ func ctl(args []string) error {
 				return execCommand("tmux", "run-shell", "-b", "sleep 1; tmux kill-pane -t '"+pane+"'").Run()
 			}
 		}
+		return nil
+	case "report":
+		if err := ui.Report(strings.Join(args[1:], " ")); err != nil {
+			return err
+		}
+		fmt.Println("reported")
 		return nil
 	case "launch":
 		o, err := launchOpts(args[1:])
