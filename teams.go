@@ -25,6 +25,8 @@ const teamsHelp = `claudia teams: Microsoft Teams and your calendar, as you.
   unreact <ref|mr-url> <emoji>    take your reaction off the message
   chat <who>[,<who>…] <text>      write to people (name or email); several make a group chat
   post <Team/Channel> <text>      start a new thread in a channel
+  "@<channel name>" in a post or a channel reply @mentions that channel (whole name,
+  any case; not in code). Other @words stay plain text.
   reply, chat and post take --file <path> to attach a file and --image <path> to show
   a PNG, JPEG or GIF in the message (both repeatable).
 

@@ -102,7 +102,7 @@ func (c *Client) Post(channel, text string, files ...string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	r := ref{team: ch.TeamID, channel: ch.ChannelID}
+	r := ref{team: ch.TeamID, channel: ch.ChannelID, channelName: ch.Channel}
 	return c.sendTo(r, r.messages(), text, files)
 }
 

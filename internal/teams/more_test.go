@@ -3,6 +3,7 @@ package teams
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -183,9 +184,12 @@ func TestChatAndPost(t *testing.T) {
 		"POST /chats":                                 reply(`{"id":"19:new"}`),
 		"POST /chats/19:new/messages":                 reply(`{"id":"m9"}`),
 		"GET /me/joinedTeams":                         reply(`{"value":[{"id":"T","displayName":"Technology"}]}`),
-		"GET /teams/T/channels":                       reply(`{"value":[{"id":"C","displayName":"General"}]}`),
+		"GET /teams/T/channels":                       reply(`{"value":[{"id":"C","displayName":"General"},{"id":"D","displayName":"Deployment"}]}`),
 		"POST /teams/T/channels/C/messages":           reply(`{"id":"p1"}`),
 		"POST /teams/T/channels/C/messages/x/replies": reply(`{"id":"r1"}`),
+		"POST /teams/T/channels/D/messages":           reply(`{"id":"p2"}`),
+		"POST /teams/T/channels/D/messages/x/replies": reply(`{"id":"r2"}`),
+		"POST /teams/T/channels/Z/messages/x/replies": reply(`{"id":"r3"}`),
 	})
 	ref, err := c.Chat([]string{"lukas"}, "hi\nthere")
 	if err != nil || ref != "chat/19:new/m9" {
@@ -222,6 +226,40 @@ func TestChatAndPost(t *testing.T) {
 	}
 	if err := c.Reply("T/C/x", "ok"); err != nil {
 		t.Error(err)
+	}
+
+	wantMention := `[{"id":0,"mentionText":"Deployment","mentioned":{"conversation":{"conversationIdentityType":"channel","displayName":"Deployment","id":"D"}}}]`
+	mentioned := func(key, wantBody string) {
+		t.Helper()
+		msg := g.bodies[key]
+		if b := msg["body"].(map[string]any)["content"]; b != wantBody {
+			t.Errorf("%s body %v", key, b)
+		}
+		if js, _ := json.Marshal(msg["mentions"]); string(js) != wantMention {
+			t.Errorf("%s mentions %s", key, js)
+		}
+	}
+	if _, err := c.Post("Technology/Deployment", "@deployment please deploy"); err != nil {
+		t.Fatal(err)
+	}
+	mentioned("POST /teams/T/channels/D/messages", `<at id="0">Deployment</at> please deploy`)
+	if err := c.Reply("T/D/x", "done, @Deployment"); err != nil {
+		t.Fatal(err)
+	}
+	mentioned("POST /teams/T/channels/D/messages/x/replies", `done, <at id="0">Deployment</at>`)
+	c.Post("Technology/Deployment", "no one to tag")
+	if _, ok := g.bodies["POST /teams/T/channels/D/messages"]["mentions"]; ok {
+		t.Error("no mention, no mentions key")
+	}
+	if err := c.Reply("T/Z/x", "hi @Deployment"); err == nil || !strings.Contains(err.Error(), "@mention") {
+		t.Errorf("an unknown channel with an @ should fail: %v", err)
+	}
+	if err := c.Reply("T/Z/x", "no tags here"); err != nil {
+		t.Errorf("an unknown channel without an @ sends: %v", err)
+	}
+	c.Chat([]string{"lukas"}, "@Deployment")
+	if msg := g.bodies["POST /chats/19:new/messages"]; msg["mentions"] != nil || msg["body"].(map[string]any)["content"] != "@Deployment" {
+		t.Errorf("chats get no mentions: %+v", msg)
 	}
 
 	c2, _ := graphClient(t, map[string]http.HandlerFunc{})
@@ -393,8 +431,44 @@ func TestToHTML(t *testing.T) {
 		"fix:\r\n```go\r\nx := 1\r\n```\r\ndone": "fix:<br><pre><code>x := 1</code></pre>done",
 		"":                                       "",
 	} {
-		if got := toHTML(in); got != want {
+		if got := toHTML(in, nil); got != want {
 			t.Errorf("toHTML(%q) = %q, want %q", in, got, want)
+		}
+		if got := toHTML(in, &mentioner{name: "Deployment", id: "C"}); got != want {
+			t.Errorf("without a mention, toHTML(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestChannelMentions(t *testing.T) {
+	at := func(id int, name string) string { return fmt.Sprintf(`<at id="%d">%s</at>`, id, name) }
+	for _, c := range []struct {
+		channel, in, want string
+		n                 int
+	}{
+		{"Deployment", "@Deployment please deploy", at(0, "Deployment") + " please deploy", 1},
+		{"Deployment", "hey @deployment.", "hey " + at(0, "Deployment") + ".", 1},
+		{"Deployment", "(@DEPLOYMENT), thanks", "(" + at(0, "Deployment") + "), thanks", 1},
+		{"Code Review Requests", "@code review requests: MR !1", at(0, "Code Review Requests") + ": MR !1", 1},
+		{"Code Review Requests", "@Code Review", "@Code Review", 0},
+		{"Deployment", "@Deployments and @Deployment_x", "@Deployments and @Deployment_x", 0},
+		{"Deployment", "mail ops@deployment.com or a@Deployment or @deployment.com", "mail ops@deployment.com or a@Deployment or @deployment.com", 0},
+		{"Deployment", "run `@Deployment` now", "run <code>@Deployment</code> now", 0},
+		{"Deployment", "```\n@Deployment\n```\n@Deployment", "<pre><code>@Deployment</code></pre>" + at(0, "Deployment"), 1},
+		{"Deployment", "@Deployment and again @Deployment", at(0, "Deployment") + " and again " + at(1, "Deployment"), 2},
+		{"Deployment", "@Lukas and @Deployment", "@Lukas and " + at(0, "Deployment"), 1},
+		{"R&D", "@r&d <3", at(0, "R&amp;D") + " &lt;3", 1},
+		{"Deployment", "plain text", "plain text", 0},
+	} {
+		m := &mentioner{name: c.channel, id: "C"}
+		if got := toHTML(c.in, m); got != c.want || len(m.mentions) != c.n {
+			t.Errorf("%q in %s: %q with %d mentions, want %q with %d", c.in, c.channel, got, len(m.mentions), c.want, c.n)
+		}
+		for i, e := range m.mentions {
+			conv := e["mentioned"].(map[string]any)["conversation"].(map[string]any)
+			if e["id"] != i || e["mentionText"] != c.channel || conv["id"] != "C" || conv["displayName"] != c.channel || conv["conversationIdentityType"] != "channel" {
+				t.Errorf("mention %d: %+v", i, e)
+			}
 		}
 	}
 }

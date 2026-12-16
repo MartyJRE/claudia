@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // File is a file attached to a message: a link into SharePoint or OneDrive.
@@ -106,7 +108,7 @@ var (
 
 // toHTML escapes plain text for a message body, turning Markdown code
 // (```fenced``` and `inline`) into Teams' code formatting.
-func toHTML(text string) string {
+func toHTML(text string, m *mentioner) string {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	var b strings.Builder
 	for {
@@ -114,20 +116,105 @@ func toHTML(text string) string {
 		if loc == nil {
 			break
 		}
-		b.WriteString(prose(text[:loc[0]]))
+		b.WriteString(prose(text[:loc[0]], m))
 		b.WriteString("<pre><code>" + html.EscapeString(text[loc[2]:loc[3]]) + "</code></pre>")
 		text = strings.TrimPrefix(text[loc[1]:], "\n")
 	}
-	b.WriteString(prose(text))
+	b.WriteString(prose(text, m))
 	return b.String()
 }
 
-func prose(s string) string {
-	s = inlineRe.ReplaceAllStringFunc(html.EscapeString(s), func(m string) string {
-		n := len(m) - len(strings.TrimLeft(m, "`"))
-		return "<code>" + m[n:len(m)-n] + "</code>"
-	})
-	return strings.ReplaceAll(s, "\n", "<br>")
+func prose(s string, m *mentioner) string {
+	s = html.EscapeString(s)
+	var b strings.Builder
+	last := 0
+	for _, loc := range inlineRe.FindAllStringIndex(s, -1) {
+		b.WriteString(m.apply(s[last:loc[0]]))
+		c := s[loc[0]:loc[1]]
+		n := len(c) - len(strings.TrimLeft(c, "`"))
+		b.WriteString("<code>" + c[n:len(c)-n] + "</code>")
+		last = loc[1]
+	}
+	b.WriteString(m.apply(s[last:]))
+	return strings.ReplaceAll(b.String(), "\n", "<br>")
+}
+
+// mentioner turns "@<channel name>" in escaped prose into channel @mentions.
+type mentioner struct {
+	name, id string
+	mentions []map[string]any
+}
+
+func (m *mentioner) apply(s string) string {
+	if m == nil || m.name == "" {
+		return s
+	}
+	needle := strings.ToLower("@" + html.EscapeString(m.name))
+	// ToLower can change byte lengths outside ASCII, so match rune by rune.
+	var b strings.Builder
+	i := 0
+	for i < len(s) {
+		n := prefixFold(s[i:], needle)
+		if n == 0 || !mentionStart(s[:i]) || !mentionEnd(s[i+n:]) {
+			_, w := utf8.DecodeRuneInString(s[i:])
+			b.WriteString(s[i : i+w])
+			i += w
+			continue
+		}
+		id := len(m.mentions)
+		b.WriteString(fmt.Sprintf(`<at id="%d">%s</at>`, id, html.EscapeString(m.name)))
+		m.mentions = append(m.mentions, map[string]any{
+			"id":          id,
+			"mentionText": m.name,
+			"mentioned": map[string]any{"conversation": map[string]any{
+				"id":                       m.id,
+				"displayName":              m.name,
+				"conversationIdentityType": "channel",
+			}},
+		})
+		i += n
+	}
+	return b.String()
+}
+
+// prefixFold is how many bytes of s match lower-case needle, ignoring case, or 0.
+func prefixFold(s, needle string) int {
+	i := 0
+	for _, want := range needle {
+		if i >= len(s) {
+			return 0
+		}
+		r, w := utf8.DecodeRuneInString(s[i:])
+		if unicode.ToLower(r) != want {
+			return 0
+		}
+		i += w
+	}
+	return i
+}
+
+func wordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' }
+
+// mentionStart: not glued to a word or an email's local part.
+func mentionStart(before string) bool {
+	r, _ := utf8.DecodeLastRuneInString(before)
+	return before == "" || !wordRune(r) && !strings.ContainsRune(".-+", r)
+}
+
+// mentionEnd: not a longer word, nor a domain like "@deployment.com".
+func mentionEnd(after string) bool {
+	if after == "" {
+		return true
+	}
+	r, w := utf8.DecodeRuneInString(after)
+	if wordRune(r) {
+		return false
+	}
+	if r == '.' || r == '-' {
+		next, _ := utf8.DecodeRuneInString(after[w:])
+		return !wordRune(next)
+	}
+	return true
 }
 
 // imagePrefix marks a path passed with Image: it goes inline in the message
@@ -143,8 +230,15 @@ var imageTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".
 // message builds a chatMessage body: the text, each image inline as hosted
 // content, then each file as a reference attachment.
 func (c *Client) message(r ref, text string, files []string) (map[string]any, error) {
-	content := toHTML(text)
+	var m *mentioner
+	if r.chat == "" && r.channelName != "" {
+		m = &mentioner{name: r.channelName, id: r.channel}
+	}
+	content := toHTML(text, m)
 	msg := map[string]any{}
+	if m != nil && len(m.mentions) > 0 {
+		msg["mentions"] = m.mentions
+	}
 	var uploads []string
 	var hosted []map[string]string
 	for _, f := range files {
