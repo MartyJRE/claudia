@@ -75,3 +75,33 @@ func TestVersion(t *testing.T) {
 		t.Errorf("got %q", v)
 	}
 }
+
+func TestLaunchOpts(t *testing.T) {
+	prompt := "Fix \"it\" in `claudia`,\n'please'\n```\nx := `y`\n```\n"
+	file := t.TempDir() + "/prompt.md"
+	os.WriteFile(file, []byte(prompt), 0o644)
+	o, err := launchOpts([]string{"--dir", "/code/x", "--name", "x: fix", "--prompt-file", file, "--go"})
+	if err != nil || o.Dir != "/code/x" || o.Name != "x: fix" || o.Prompt != prompt || !o.Go {
+		t.Errorf("from a file: %+v %v", o, err)
+	}
+	old := ctlStdin
+	defer func() { ctlStdin = old }()
+	ctlStdin = strings.NewReader(prompt)
+	if o, err := launchOpts([]string{"--dir", "/code/x", "--prompt-file", "-"}); err != nil || o.Prompt != prompt || o.Go {
+		t.Errorf("from stdin: %+v %v", o, err)
+	}
+	if o, err := launchOpts([]string{"--dir", "/code/x"}); err != nil || o.Prompt != "" {
+		t.Errorf("no prompt: %+v %v", o, err)
+	}
+	if _, err := launchOpts([]string{"--dir", "/code/x", "--prompt-file", file + ".missing"}); err == nil || !strings.Contains(err.Error(), "can't read the prompt") {
+		t.Errorf("missing prompt file: %v", err)
+	}
+	for _, bad := range [][]string{nil, {"--name", "x"}, {"--dir", "/x", "extra"}, {"--dir", "/x", "--dangerously-skip-permissions"}, {"--dir", "/x", "--permission-mode", "bypassPermissions"}} {
+		if _, err := launchOpts(bad); err == nil || !strings.Contains(err.Error(), "usage: claudia ctl launch") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	if err := ctl([]string{"launch", "--dir", t.TempDir() + "/nope"}); err == nil || !strings.Contains(err.Error(), "no directory") {
+		t.Errorf("missing dir through ctl: %v", err)
+	}
+}
