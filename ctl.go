@@ -3,7 +3,9 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -21,6 +23,10 @@ const ctlHelp = `claudia ctl: operate claudia from a shell, e.g. from inside a C
   flow [status]        JSON: where each ticket stands in its workflow
   flow pause|resume    hold automatic workflow steps, or let them start again
   home [--close]       switch the terminal back to claudia; --close also ends this session
+  launch --dir <path> [--name <name>] [--prompt-file <path>|-] [--go]
+                       open a new claudia session in <path> with the prompt from a file or
+                       stdin ("-"), in the background unless --go; prints JSON. Only when the
+                       user asks for it; a session launched this way can't launch more
 `
 
 func ctl(args []string) error {
@@ -89,8 +95,52 @@ func ctl(args []string) error {
 			}
 		}
 		return nil
+	case "launch":
+		o, err := launchOpts(args[1:])
+		if err != nil {
+			return err
+		}
+		out, err := ui.Launch(o)
+		if err != nil {
+			return err
+		}
+		return printJSON(out)
 	}
 	return fmt.Errorf("unknown command %q\n\n%s", args[0], ctlHelp)
+}
+
+var ctlStdin io.Reader = os.Stdin
+
+func launchOpts(args []string) (ui.LaunchOpts, error) {
+	fs := flag.NewFlagSet("launch", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	var o ui.LaunchOpts
+	var promptFile string
+	fs.StringVar(&o.Dir, "dir", "", "")
+	fs.StringVar(&o.Name, "name", "", "")
+	fs.StringVar(&promptFile, "prompt-file", "", "")
+	fs.BoolVar(&o.Go, "go", false, "")
+	usage := errors.New("usage: claudia ctl launch --dir <path> [--name <name>] [--prompt-file <path>|-] [--go]")
+	if err := fs.Parse(args); err != nil {
+		return o, fmt.Errorf("%v\n%w", err, usage)
+	}
+	if o.Dir == "" || fs.NArg() > 0 {
+		return o, usage
+	}
+	var b []byte
+	var err error
+	switch promptFile {
+	case "":
+	case "-":
+		b, err = io.ReadAll(ctlStdin)
+	default:
+		b, err = os.ReadFile(promptFile)
+	}
+	if err != nil {
+		return o, fmt.Errorf("can't read the prompt: %w", err)
+	}
+	o.Prompt = string(b)
+	return o, nil
 }
 
 func printJSON(v any) error {

@@ -27,6 +27,8 @@ func stubOS() {
 
 	startSession = func(launch.Spec) (string, error) { panic("launch.Start not faked") }
 	switchClient = func(string) error { panic("tmux.Switch not faked") }
+	tmuxRunning = func() bool { return false }
+	hasTmuxSession = func(string) bool { return false }
 	joinSplit = func([]tmux.Pane) (string, error) { panic("tmux.JoinSplit not faked") }
 	unsplitWindow = func(string) error { panic("tmux.Unsplit not faked") }
 	killProcess = func(int, syscall.Signal) error { panic("kill not faked") }

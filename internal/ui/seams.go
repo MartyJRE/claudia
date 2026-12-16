@@ -28,6 +28,8 @@ var (
 
 	startSession    = launch.Start
 	switchClient    = tmux.Switch
+	tmuxRunning     = tmux.Running
+	hasTmuxSession  = tmux.HasSession
 	joinSplit       = tmux.JoinSplit
 	unsplitWindow   = tmux.Unsplit
 	newLocator      = tmux.NewLocator

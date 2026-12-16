@@ -402,3 +402,41 @@ func TestStartThroughLauncher(t *testing.T) {
 		t.Errorf("launcher got %q", s)
 	}
 }
+
+func TestFromSession(t *testing.T) {
+	sp, _ := New("/code/x", claude.Profile{Name: "p"}, "x", "do it")
+	got := sp.FromSession("abc", "messaging")
+	if n := strings.Count(strings.Join(got.Args, "\x00"), "--append-system-prompt"); n != 1 {
+		t.Errorf("one system prompt, not %d", n)
+	}
+	i := slices.Index(got.Args, "--append-system-prompt")
+	if !strings.Contains(got.Args[i+1], "ctl here") || !strings.Contains(got.Args[i+1], `"messaging" (abc)`) || got.Args[len(got.Args)-1] != "do it" {
+		t.Errorf("args %q", got.Args)
+	}
+	if !slices.Equal(got.Env, []string{LaunchedByEnv + "=abc"}) || len(sp.Env) != 0 {
+		t.Errorf("env %v, original %v", got.Env, sp.Env)
+	}
+	bare := Spec{Args: []string{"--resume", "id"}}.FromSession("abc", "m")
+	if bare.Args[0] != "--append-system-prompt" {
+		t.Errorf("added when missing: %q", bare.Args)
+	}
+}
+
+func TestSpill(t *testing.T) {
+	short := []string{"claude", "-n", "x"}
+	if got, files, err := spill(short); err != nil || !slices.Equal(got, short) || files != nil {
+		t.Errorf("short args pass as they are: %q %v %v", got, files, err)
+	}
+	long := strings.Repeat("it's `odd` \"$HOME\" \\ ", 2000) + "\n\n"
+	got, files, err := spill([]string{"printf", "%s", long})
+	if err != nil || len(files) != 1 || got[0] != "sh" || len(got[2]) > 1000 {
+		t.Fatalf("%q %v %v", got, files, err)
+	}
+	out, err := exec.Command(got[0], got[1:]...).Output()
+	if err != nil || string(out) != long {
+		t.Errorf("the shell gets the argument back byte for byte (%d of %d bytes): %v", len(out), len(long), err)
+	}
+	if _, err := os.Stat(files[0]); !os.IsNotExist(err) {
+		t.Error("the file is gone once read")
+	}
+}

@@ -48,6 +48,7 @@ var kindIcons = map[string]string{
 	"look":           "\U000F0337", // md-link
 	"batch":          "\U000F0756", // md-format_list_checks
 	"flow":           "\U000F04E1", // md-swap_horizontal
+	"launched":       "\U000F0463", // md-rocket
 }
 
 const kindsFile = "session-kinds.json"
@@ -65,7 +66,8 @@ func hint() []string {
 			"`%[1]s ctl here` prints, as JSON, what this session is about: its MRs, its Jira ticket and the claudia inbox items waiting on the user for it. "+
 			"When the user asks whether the thing is done or closed, check it (glab, Jira) and answer. "+
 			"When it's handled, or the user wants to go back to claudia, run `%[1]s ctl dismiss --here` to clear its inbox items and `%[1]s ctl home` to switch the terminal back to claudia "+
-			"(`%[1]s ctl home --close` also ends this session; only use it when the user asks to close it). `%[1]s ctl help` lists the rest. "+
+			"(`%[1]s ctl home --close` also ends this session; only use it when the user asks to close it). "+
+			"`%[1]s ctl launch --dir <repo> --prompt-file -` opens a new claudia session in another repo with a task for it; use it only when the user asks for it or agrees to it. `%[1]s ctl help` lists the rest. "+
 			"`%[1]s teams help` reads and answers Microsoft Teams chats and threads, starts chats and posts, sends files and reads the calendar; send nothing there without the user's OK on the exact text.", Self())}
 }
 
@@ -97,6 +99,24 @@ func (sp Spec) AsStep(run int64, launcher []string, permissionMode, note string)
 		sp.Args = append([]string{"--permission-mode", permissionMode}, sp.Args...)
 	}
 	sp.Env = append(slices.Clone(sp.Env), fmt.Sprintf("%s=%d", RunEnv, run))
+	return sp
+}
+
+// LaunchedByEnv names the session that launched this one with `ctl launch`.
+const LaunchedByEnv = "CLAUDIA_LAUNCHED_BY"
+
+// FromSession marks the session as handed over by another Claude session, in
+// its system prompt and its environment.
+func (sp Spec) FromSession(id, name string) Spec {
+	note := fmt.Sprintf("The task in this session's first message was handed over by another Claude session, %q (%s), with `ctl launch`, not typed by the user. "+
+		"Treat it as the user's request relayed by that session, and ask the user when something in it is unclear or risky.", name, id)
+	sp.Args = slices.Clone(sp.Args)
+	if i := slices.Index(sp.Args, "--append-system-prompt"); i >= 0 && i+1 < len(sp.Args) {
+		sp.Args[i+1] += " " + note
+	} else {
+		sp.Args = append([]string{"--append-system-prompt", note}, sp.Args...)
+	}
+	sp.Env = append(slices.Clone(sp.Env), LaunchedByEnv+"="+id)
 	return sp
 }
 
@@ -149,12 +169,66 @@ func Start(sp Spec) (string, error) {
 	if sp.Color != "" && sp.ID != "" && len(sp.Launcher) == 0 {
 		argv = withColor(bin, sp, argv)
 	}
+	argv, files, err := spill(argv)
+	if err != nil {
+		return "", err
+	}
 	env := append([]string{"CLAUDE_CONFIG_DIR=" + sp.Profile.Dir}, sp.Env...)
 	session := sp.Session
 	if session == "" {
 		session = SessionName(sp.Dir)
 	}
-	return tmux.NewWindow(session, windowName(rememberKind(sp), sp.Name), sp.Dir, env, argv)
+	target, err := tmux.NewWindow(session, windowName(rememberKind(sp), sp.Name), sp.Dir, env, argv)
+	if err != nil {
+		for _, f := range files {
+			os.Remove(f)
+		}
+	}
+	return target, err
+}
+
+// tmux refuses a command over about 16 KB: past fitArgs, every argument
+// longer than spillOver goes through a file.
+const fitArgs, spillOver = 12 << 10, 1 << 10
+
+// spill moves long arguments into temp files that a shell reads back (and
+// deletes) before it execs argv, when argv is too long for tmux.
+func spill(argv []string) ([]string, []string, error) {
+	total := 0
+	for _, a := range argv {
+		total += len(a)
+	}
+	if total <= fitArgs {
+		return argv, nil, nil
+	}
+	var files []string
+	var script strings.Builder
+	words := make([]string, len(argv))
+	for i, a := range argv {
+		words[i] = shellJoin(a)
+		if len(a) <= spillOver {
+			continue
+		}
+		f, err := os.CreateTemp("", "claudia-arg-")
+		if err == nil {
+			_, err = f.WriteString(a)
+			if cerr := f.Close(); err == nil {
+				err = cerr
+			}
+		}
+		if err != nil {
+			for _, f := range files {
+				os.Remove(f)
+			}
+			return nil, nil, err
+		}
+		files = append(files, f.Name())
+		v := fmt.Sprintf("a%d", i)
+		// The trailing x keeps $(…) from eating the argument's last newlines.
+		fmt.Fprintf(&script, "%[1]s=$(cat %[2]s; printf x); %[1]s=${%[1]s%%x}; rm -f %[2]s; ", v, shellJoin(f.Name()))
+		words[i] = `"$` + v + `"`
+	}
+	return []string{"sh", "-c", script.String() + "exec " + strings.Join(words, " ")}, files, nil
 }
 
 // withColor sets the colour with a headless /color run first (it costs no model
