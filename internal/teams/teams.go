@@ -427,9 +427,25 @@ func (c *Client) Reply(s, text string, files ...string) error {
 	path := r.messages()
 	if r.chat == "" {
 		path += "/" + url.PathEscape(r.msg) + "/replies"
+		if r.channelName, err = c.channelName(r); err != nil && strings.Contains(text, "@") {
+			return fmt.Errorf("can't find the channel's name to @mention it: %w", err)
+		}
 	}
 	_, err = c.sendTo(r, path, text, files)
 	return err
+}
+
+func (c *Client) channelName(r ref) (string, error) {
+	chs, err := c.cachedChannels()
+	if err != nil {
+		return "", err
+	}
+	for _, ch := range chs {
+		if ch.TeamID == r.team && ch.ChannelID == r.channel {
+			return ch.Channel, nil
+		}
+	}
+	return "", errors.New("the channel isn't among yours")
 }
 
 // React puts an emoji reaction (e.g. "👍", "✅") on the message.

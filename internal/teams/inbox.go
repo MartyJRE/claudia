@@ -220,6 +220,7 @@ func (c *Client) fetchWaiting() ([]Waiting, error) {
 // message id in the review channel. Graph ids never contain a slash.
 type ref struct {
 	chat, team, channel, msg string
+	channelName              string // for @mentions of the channel
 }
 
 func (c *Client) parseRef(s string) (ref, error) {
