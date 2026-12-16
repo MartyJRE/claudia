@@ -109,7 +109,8 @@ const LaunchedByEnv = "CLAUDIA_LAUNCHED_BY"
 // its system prompt and its environment.
 func (sp Spec) FromSession(id, name string) Spec {
 	note := fmt.Sprintf("The task in this session's first message was handed over by another Claude session, %q (%s), with `ctl launch`, not typed by the user. "+
-		"Treat it as the user's request relayed by that session, and ask the user when something in it is unclear or risky.", name, id)
+		"Treat it as the user's request relayed by that session, and ask the user when something in it is unclear or risky. "+
+		"When the task is done, or you're stuck on it, run `%s ctl report \"<one or two lines>\"` so that session and the user hear how it went.", name, id, Self())
 	sp.Args = slices.Clone(sp.Args)
 	if i := slices.Index(sp.Args, "--append-system-prompt"); i >= 0 && i+1 < len(sp.Args) {
 		sp.Args[i+1] += " " + note

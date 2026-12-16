@@ -189,6 +189,8 @@ type Model struct {
 	boardNeeds    int // cards that need you, for the tab's badge
 	flowStore     *flow.Store
 	flows         flow.State
+	reports       []report
+	reportsAt     time.Time          // reports.json's mtime when last read
 	flowUse       map[string]float64 // plan usage by workflow, -1 unknown
 	flowErrs      map[string]string  // what's wrong with a workflow's queue or status
 	flowOpen      bool               // the cockpit: one ticket's steps
@@ -400,6 +402,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tickMsg:
 		cmds := []tea.Cmd{m.checkConfig()}
 		m.checkFlows()
+		m.checkReports()
 		if !m.sessLoading {
 			m.sessLoading = true
 			cmds = append(cmds, m.loadSessions())

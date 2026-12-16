@@ -29,6 +29,7 @@ const (
 	kInvite
 	kMail
 	kFlow
+	kReport
 )
 
 var kindLabel = map[inboxKind]string{
@@ -41,6 +42,7 @@ var kindLabel = map[inboxKind]string{
 	kInvite:  "invite",
 	kMail:    "mail",
 	kFlow:    "flow",
+	kReport:  "report",
 }
 
 // inboxItem is anything someone (or a session) is waiting on you for.
@@ -58,6 +60,7 @@ type inboxItem struct {
 	ment   mention
 	tw     teams.Waiting
 	flow   flow.Progress
+	rep    report
 }
 
 // key names the item apart from its version, so the sessions started for it
@@ -170,6 +173,7 @@ func (m *Model) inbox() []inboxItem {
 	}
 	flows, taken := m.flowItems()
 	out = append(out, flows...)
+	out = append(out, m.reportItems()...)
 	for _, r := range m.sessions {
 		if !r.needsYou() || slices.Contains(taken, r.ID) {
 			continue
@@ -240,6 +244,8 @@ func kindStyle(k inboxKind) lipgloss.Style {
 		return lipgloss.NewStyle().Foreground(lipgloss.Color("#f5a3c7"))
 	case kFlow:
 		return lipgloss.NewStyle().Foreground(lipgloss.Color("#7fd1ae"))
+	case kReport:
+		return lipgloss.NewStyle().Foreground(lipgloss.Color("#9ab8f0"))
 	}
 	return lipgloss.NewStyle().Foreground(green)
 }
@@ -331,6 +337,11 @@ func (m *Model) detailInbox() string {
 		}
 	case kFlow:
 		lines = append(lines, sText.Render(it.text), flowLine(it.flow))
+	case kReport:
+		lines = append(lines, sText.Render(it.rep.Text))
+		if to, ok := m.sessionByID(it.rep.To); ok {
+			lines = append(lines, sDim.Render("for: ")+sText.Render(to.Name()))
+		}
 	case kClaude:
 		if it.sess.Transcript != nil && it.sess.LastPrompt != "" {
 			lines = append(lines, sDim.Render("› ")+sText.Render(oneLine(it.sess.LastPrompt)))
@@ -370,6 +381,12 @@ func (m *Model) keyInbox(k string) (tea.Model, tea.Cmd) {
 			return m.jumpTo(it.sess)
 		case kFlow:
 			return m.openFlowItem(it)
+		case kReport:
+			if r, ok := m.openReport(it); ok {
+				return m.jumpTo(r)
+			}
+			m.setFlash("neither session is running any more", false)
+			return m, nil
 		case kReview, kThreads:
 			m.seen.mark(it.mr)
 		}

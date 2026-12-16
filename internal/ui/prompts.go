@@ -332,6 +332,10 @@ func (m *Model) claudeForInbox(it inboxItem) (tea.Model, tea.Cmd) {
 	case kFlow:
 		m.forItem = ""
 		return m.claudeForFlow(it)
+	case kReport:
+		if r, ok := m.openReport(it); ok {
+			return m.jumpTo(r)
+		}
 	}
 	return m, nil
 }
