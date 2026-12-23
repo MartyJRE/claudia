@@ -103,11 +103,14 @@ func (c *Client) folderFor(r ref) (string, error) {
 
 var (
 	fenceRe  = regexp.MustCompile("(?s)```[^\n`]*\n(.*?)\n?```")
-	inlineRe = regexp.MustCompile("```[^\n]+?```|``[^\n]+?``|`[^`\n]+`")
+	inlineRe = regexp.MustCompile("```[^\n]+?```|``[^\n]+?``|`[^`\n]+`" +
+		`|\[([^\[\]\n]+)\]\((https?://(?:[^\s()<>"]|\([^\s()<>"]*\))+)\)` +
+		"|\\bhttps?://[^\\s<>\"`]+")
 )
 
 // toHTML escapes plain text for a message body, turning Markdown code
-// (```fenced``` and `inline`) into Teams' code formatting.
+// (```fenced``` and `inline`) into Teams' code formatting, and URLs and
+// [text](url) into links, as Teams doesn't link a URL sent through Graph.
 func toHTML(text string, m *mentioner) string {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	var b strings.Builder
@@ -125,18 +128,46 @@ func toHTML(text string, m *mentioner) string {
 }
 
 func prose(s string, m *mentioner) string {
-	s = html.EscapeString(s)
 	var b strings.Builder
 	last := 0
-	for _, loc := range inlineRe.FindAllStringIndex(s, -1) {
-		b.WriteString(m.apply(s[last:loc[0]]))
+	for _, loc := range inlineRe.FindAllStringSubmatchIndex(s, -1) {
+		b.WriteString(m.apply(html.EscapeString(s[last:loc[0]])))
 		c := s[loc[0]:loc[1]]
-		n := len(c) - len(strings.TrimLeft(c, "`"))
-		b.WriteString("<code>" + c[n:len(c)-n] + "</code>")
 		last = loc[1]
+		switch {
+		case c[0] == '`':
+			n := len(c) - len(strings.TrimLeft(c, "`"))
+			b.WriteString("<code>" + html.EscapeString(c[n:len(c)-n]) + "</code>")
+		case loc[2] >= 0:
+			b.WriteString(link(s[loc[4]:loc[5]], s[loc[2]:loc[3]]))
+		default:
+			u := trimURL(c)
+			b.WriteString(link(u, u))
+			last = loc[0] + len(u)
+		}
 	}
-	b.WriteString(m.apply(s[last:]))
+	b.WriteString(m.apply(html.EscapeString(s[last:])))
 	return strings.ReplaceAll(b.String(), "\n", "<br>")
+}
+
+func link(u, text string) string {
+	return `<a href="` + html.EscapeString(u) + `">` + html.EscapeString(text) + "</a>"
+}
+
+// trimURL drops the sentence's punctuation from the end of a URL, and a closing
+// bracket the URL didn't open.
+func trimURL(u string) string {
+	for {
+		t := strings.TrimRight(u, ".,;:!?'*")
+		if strings.HasSuffix(t, ")") && strings.Count(t, ")") > strings.Count(t, "(") ||
+			strings.HasSuffix(t, "]") && strings.Count(t, "]") > strings.Count(t, "[") {
+			t = t[:len(t)-1]
+		}
+		if t == u {
+			return u
+		}
+		u = t
+	}
 }
 
 // mentioner turns "@<channel name>" in escaped prose into channel @mentions.

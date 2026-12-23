@@ -440,6 +440,34 @@ func TestToHTML(t *testing.T) {
 	}
 }
 
+func TestLinks(t *testing.T) {
+	a := func(u, text string) string { return `<a href="` + u + `">` + text + `</a>` }
+	bare := func(u string) string { return a(u, u) }
+	for in, want := range map[string]string{
+		"https://x.io/a": bare("https://x.io/a"),
+		"done: https://x.io/-/merge_requests/217, please": "done: " + bare("https://x.io/-/merge_requests/217") + ", please",
+		"see https://x.io/a.\nhttp://y.io":                "see " + bare("https://x.io/a") + ".<br>" + bare("http://y.io"),
+		"(https://x.io/a)":                                "(" + bare("https://x.io/a") + ")",
+		"https://x.io/a_(b)":                              bare("https://x.io/a_(b)"),
+		"https://x.io/?a=1&b='2'#c":                       bare("https://x.io/?a=1&amp;b=&#39;2&#39;#c"),
+		"<https://x.io>":                                  "&lt;" + bare("https://x.io") + "&gt;",
+		"[!217](https://x.io/217) & more":                 a("https://x.io/217", "!217") + " &amp; more",
+		"[a <b>](https://x.io/a_(b)).":                    a("https://x.io/a_(b)", "a &lt;b&gt;") + ".",
+		"[x](javascript:alert(1))":                        "[x](javascript:alert(1))",
+		"`https://x.io`":                                  "<code>https://x.io</code>",
+		"```\nhttps://x.io\n```":                          "<pre><code>https://x.io</code></pre>",
+		"https:// alone":                                  "https:// alone",
+	} {
+		if got := toHTML(in, nil); got != want {
+			t.Errorf("toHTML(%q) = %q, want %q", in, got, want)
+		}
+	}
+	m := &mentioner{name: "Deployment", id: "C"}
+	if got := toHTML("@Deployment https://x.io/@Deployment", m); len(m.mentions) != 1 || !strings.HasSuffix(got, bare("https://x.io/@Deployment")) {
+		t.Errorf("a mention inside a link: %q", got)
+	}
+}
+
 func TestChannelMentions(t *testing.T) {
 	at := func(id int, name string) string { return fmt.Sprintf(`<at id="%d">%s</at>`, id, name) }
 	for _, c := range []struct {
