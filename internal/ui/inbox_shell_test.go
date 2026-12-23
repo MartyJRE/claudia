@@ -286,7 +286,7 @@ func TestInboxClaudeShell(t *testing.T) {
 	}{
 		{kReview, "review payments in"},
 		{kThreads, "fix billing in"},
-		{kMention, "reply to Eve Smith in"},
+		{kMention, "look into Eve Smith's mention in"},
 	} {
 		for i, it := range m.vis.inbox {
 			if it.kind == c.kind {

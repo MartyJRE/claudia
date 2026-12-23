@@ -89,7 +89,7 @@ func TestTicketSessionStartsLinkedShell(t *testing.T) {
 func TestTicketSessionQueryShell(t *testing.T) {
 	m := newModelShell(t)
 	m.repos = []repos.Repo{{Dir: "/code/ledger"}, {Dir: "/code/billing", Project: "g/billing"}}
-	m.ticketSession("ABC-2", "", "continue", "continue", "continue ABC-2 in", func(string, error) string { return "" })
+	m.ticketSession("ABC-2", "", "continue", "continue", "continue ABC-2 in", nil, func(string, error) string { return "" })
 	if m.chooser == nil || m.chooser.in.Value() != "billing" {
 		t.Fatalf("with one MR's repo and no branch, its name is typed in")
 	}

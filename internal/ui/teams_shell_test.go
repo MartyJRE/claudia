@@ -103,14 +103,14 @@ func TestTeamsWaitingInInbox(t *testing.T) {
 		t.Fatalf("a reply session starts: %+v", *started)
 	}
 	p := promptOf((*started)[0])
-	if (*started)[0].Name != "reply to Lukas" || !strings.HasPrefix(p, "Lukas Laczi wrote to me in Teams (chat with Lukas Laczi):\n\n> got a sec?\n> really") {
+	if (*started)[0].Name != "from Lukas" || !strings.HasPrefix(p, "Lukas Laczi wrote to me in Teams (chat with Lukas Laczi):\n\n> got a sec?\n> really") {
 		t.Errorf("prompt: %q", p)
 	}
 	if !strings.Contains(p, "claudia teams show chat/19:a/m1") || !strings.Contains(p, "claudia teams reply chat/19:a/m1") || !strings.Contains(p, "Only after I OK") {
 		t.Errorf("prompt should say how to read and reply, after an OK: %q", p)
 	}
 
-	m.replyInTeams(got[0].tw)
+	m.lookAtTeams(got[0].tw)
 	pressShell(m, "enter")
 	if p := promptOf((*started)[len(*started)-1]); len(*started) != 2 || !strings.HasPrefix(p, "Pavel mentioned me in Teams, in Technology › General:") {
 		t.Errorf("mention prompt: %q", p)

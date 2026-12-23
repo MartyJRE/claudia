@@ -24,7 +24,7 @@
 
 claudia lists review requests, Jira and Confluence mentions, Teams messages,
 review threads on your MRs and Claude sessions that need input, oldest first, and jumps you into the
-right Claude Code session for each: a review, a drafted reply, the fixes.
+right Claude Code session for each: a review, what a mention is about, the fixes.
 
 Claude itself always runs as the real `claude` CLI in tmux windows, so nothing
 of Claude Code is reimplemented or lost. claudia only finds, starts, resumes and
@@ -264,13 +264,14 @@ and `mark` are instructions to Claude, not a lock; for that, use
 ## Everywhere
 
 **`c` starts the Claude session the item calls for**: a review for a review
-request, a drafted reply for a mention, fixes for review threads. On a ticket it
-asks which kind (analysis, implementation, general, review, …), with the one
-that fits the ticket's state preselected, so `enter` just goes; a session of the
-ticket's that waits on you comes first. `C` does the same in the background: you
-stay in claudia and get a ping when it needs you. While a session started for an
-Inbox item (or on its MR) runs, the item's row leads with that session's status,
-so you can see it's being handled.
+request, fixes for review threads, and for a mention an explanation of what it's
+about and whether you need to do anything. On a ticket it asks which kind
+(analysis, implementation, general, review, …), with the one that fits the
+ticket's state preselected, so `enter` just goes; a session of the ticket's that
+waits on you comes first. `C` does the same in the background: you stay in
+claudia and get a ping when it needs you. While a session started for an Inbox
+item (or on its MR) runs, the item's row leads with that session's status, so
+you can see it's being handled.
 
 **The brief.** The Inbox opens with a short brief in plain English, written by a
 headless `claude -p` over claudia's own data (no tools): who's waited longest,
@@ -351,7 +352,8 @@ where someone else had the last word, and @mentions of you in any channel you
 haven't answered in the thread. They stay until you reply or snooze them with
 `x`, even after you've read them in Teams, so nothing slips. `enter` opens the
 message in the Teams app; `c` starts a session that reads the conversation and
-drafts your reply, and sends it only after you OK the text. Replies keep
+tells you what it's about and whether you need to do anything. Ask it for a
+reply and it drafts one, and sends it only after you OK the text. Replies keep
 Markdown code as code, and can carry images (`--image`, shown in the message)
 and files (`--file`).
 
@@ -359,8 +361,8 @@ Meeting invites you haven't answered show up too; `c` on one asks accept,
 tentative or decline. The brief knows the rest of today's meetings.
 
 With [mail turned on](#outlook-mail), unread Outlook mail that needs you shows
-up as well, until you read it. `enter` opens it in Outlook; `c` drafts a reply
-for you to paste there.
+up as well, until you read it. `enter` opens it in Outlook; `c` explains it,
+and drafts a reply for you to paste there if you ask.
 
 Review requests posted in your code-review channel are matched to their MRs (a
 post can cover several MRs, and an MR can be posted more than once). The Review

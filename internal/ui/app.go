@@ -1271,18 +1271,30 @@ func (m *Model) goTo(target string) (tea.Model, tea.Cmd) {
 // pickRepo opens the repo chooser with query already typed in; preferred repos
 // are listed first.
 func (m *Model) pickRepo(title, query string, preferred func(repos.Repo) (bool, string), then func(*Model, string, claude.Profile) (tea.Model, tea.Cmd)) {
-	m.pickDir(title, query, "", preferred, then)
+	m.pickDir(title, query, nil, preferred, then)
 }
 
-// pickDir is pickRepo with pinned, a dir that needn't be a repo, listed first.
-func (m *Model) pickDir(title, query, pinned string, preferred func(repos.Repo) (bool, string), then func(*Model, string, claude.Profile) (tea.Model, tea.Cmd)) {
+// pinnedDir is a dir a picker lists first; it needn't be a repo.
+type pinnedDir struct {
+	dir, hint string
+	profile   claude.Profile
+}
+
+// codeRootPin is the folder with all repos, for work whose repo isn't known yet.
+// It's outside the work folder, so ProfileFor would guess the personal profile.
+func (m *Model) codeRootPin() *pinnedDir {
+	return &pinnedDir{repos.Root(), "all repos", launch.WorkProfile(m.store.Profiles)}
+}
+
+// pickDir is pickRepo with pin, unless nil, listed first.
+func (m *Model) pickDir(title, query string, pin *pinnedDir, preferred func(repos.Repo) (bool, string), then func(*Model, string, claude.Profile) (tea.Model, tea.Cmd)) {
 	root := repos.Root()
 	var first, rest []choice
-	if pinned != "" {
-		first = append(first, pathChoice(pinned, root, "default", pinned))
+	if pin != nil {
+		first = append(first, pathChoice(pin.dir, root, pin.hint, pin.dir))
 	}
 	for _, r := range repos.ByPreference(m.repos, root) {
-		if r.Dir == pinned {
+		if pin != nil && r.Dir == pin.dir {
 			continue
 		}
 		ok, hint := false, ""
@@ -1300,7 +1312,12 @@ func (m *Model) pickDir(title, query, pinned string, preferred func(repos.Repo) 
 		}
 	}
 	shift := map[string]int{}
-	profile := func(m *Model, dir string) claude.Profile { return m.profileFor(dir, shift[dir]) }
+	profile := func(m *Model, dir string) claude.Profile {
+		if pin != nil && dir == pin.dir {
+			return m.shiftProfile(pin.profile, shift[dir])
+		}
+		return m.profileFor(dir, shift[dir])
+	}
 	c := newChooser(title, append(first, rest...), func(m *Model, ch choice) (tea.Model, tea.Cmd) {
 		dir := ch.value.(string)
 		return then(m, dir, profile(m, dir))

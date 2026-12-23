@@ -15,10 +15,16 @@ import (
 )
 
 // What `c` does depends on what's waiting: a review request gets reviewed, a
-// mention gets a drafted reply, review threads get addressed, and a ticket gets
+// mention gets explained, review threads get addressed, and a ticket gets
 // whatever its state calls for.
 
 const noWrites = "Don't change any files and don't write anything to Jira."
+
+const checkCode = "check the code where it helps (if this folder holds many repos, find the relevant one in it)."
+
+const explainFirst = "I haven't read it yet, so don't draft a reply. Tell me briefly what it's about, what is asked of me (if anything), " +
+	"and whether we need to do something: reply, change code, decide something, or nothing. Say what you'd suggest, then wait for me. " +
+	"Don't change any files or post anything until I ask."
 
 func briefRef(key, path string, err error) string {
 	if err != nil {
@@ -59,24 +65,24 @@ func (m *Model) claudeForTicket(key, summary string) (tea.Model, tea.Cmd) {
 
 	intents := []intent{
 		{id: "analysis", label: "Analysis", start: func(m *Model) (tea.Model, tea.Cmd) {
-			return m.ticketSession(key, summary, "analysis", "analyse", "analyse "+key+" in", func(path string, err error) string {
+			return m.ticketSession(key, summary, "analysis", "analyse", "analyse "+key+" in", nil, func(path string, err error) string {
 				return fillBrief(getConfig().AnalysisPrompt, key, path, err)
 			})
 		}},
 		{id: "implementation", label: "Implementation", start: func(m *Model) (tea.Model, tea.Cmd) {
-			return m.ticketSession(key, summary, "implementation", "implement", "implement "+key+" in", func(path string, err error) string {
+			return m.ticketSession(key, summary, "implementation", "implement", "implement "+key+" in", nil, func(path string, err error) string {
 				return fillBrief(getConfig().ImplementationPrompt, key, path, err)
 			})
 		}},
 		{id: "general", label: "General", start: func(m *Model) (tea.Model, tea.Cmd) { return m.briefSession(key, summary) }},
 		{id: "continue", label: "Continue", start: func(m *Model) (tea.Model, tea.Cmd) {
-			return m.ticketSession(key, summary, "continue", "continue", "continue "+key+" in", func(path string, err error) string {
+			return m.ticketSession(key, summary, "continue", "continue", "continue "+key+" in", nil, func(path string, err error) string {
 				return briefRef(key, path, err) + ". I'm working on it. Check where the work stands: the branches for " + key +
 					" in this repo and its MRs" + m.mrList(key) + ", against the acceptance criteria. Summarise what's done, what's left, and propose the next steps. Don't change files yet."
 			})
 		}},
 		{id: "test", label: "Test plan", start: func(m *Model) (tea.Model, tea.Cmd) {
-			return m.ticketSession(key, summary, "test", "test plan", "test plan for "+key+" in", func(path string, err error) string {
+			return m.ticketSession(key, summary, "test", "test plan", "test plan for "+key+" in", nil, func(path string, err error) string {
 				return briefRef(key, path, err) + " and look at the changes that went in for it" + m.mrList(key) +
 					". It's ready for testing: write a test plan for devel from the acceptance criteria, with concrete requests or UI steps, expected results and edge cases. " + noWrites
 			})
@@ -167,7 +173,7 @@ func (m *Model) askingAmong(ids []string) (row, bool) {
 
 // briefSession is the plain "what is this ticket about" session.
 func (m *Model) briefSession(key, summary string) (tea.Model, tea.Cmd) {
-	return m.ticketSession(key, summary, "general", "about", key+" in", func(path string, err error) string {
+	return m.ticketSession(key, summary, "general", "about", key+" in", nil, func(path string, err error) string {
 		return briefRef(key, path, err) + ". Then look into this repo and summarise: what needs to be done, where in the code, and what is unclear or needs a decision. " + noWrites
 	})
 }
@@ -183,28 +189,30 @@ func (m *Model) mrList(key string) string {
 	return " (" + strings.Join(urls, ", ") + ")"
 }
 
-// replyToMention drafts an answer to a Jira or Confluence mention.
-func (m *Model) replyToMention(x mention) (tea.Model, tea.Cmd) {
-	quote := "> " + strings.ReplaceAll(x.text, "\n", "\n> ")
+// lookAtMention explains a Jira or Confluence mention and what it needs.
+func (m *Model) lookAtMention(x mention) (tea.Model, tea.Cmd) {
+	pin := m.codeRootPin()
 	if !x.jira {
-		prompt := fmt.Sprintf("I was mentioned on the Confluence page %q (%s). Read it with the Atlassian MCP, find where I'm mentioned and what is asked of me, check the code where it helps, and draft my reply. Don't post anything to Confluence; show me the draft.", x.title, x.url)
-		m.pickRepo("reply on "+x.title+" in", "", nil, func(m *Model, dir string, p claude.Profile) (tea.Model, tea.Cmd) {
-			sp, _ := launch.New(dir, p, "reply: "+x.title, prompt)
+		prompt := fmt.Sprintf("I was mentioned on the Confluence page %q (%s). Read it with the Atlassian MCP, find where I'm mentioned, and %s\n\n%s\n\n"+
+			"If I then ask for a reply, show me the draft; don't post it to Confluence.", x.title, x.url, checkCode, explainFirst)
+		m.pickDir("look into "+x.title+" in", "", pin, nil, func(m *Model, dir string, p claude.Profile) (tea.Model, tea.Cmd) {
+			sp, _ := launch.New(dir, p, "mention: "+x.title, prompt)
 			sp.Kind = "reply"
 			return m.start(sp)
 		})
 		return m, nil
 	}
-	return m.ticketSession(x.where, x.title, "reply", "reply to "+firstName(x.author), "reply to "+x.author+" in", func(path string, err error) string {
-		return fmt.Sprintf("%s mentioned me on %s (%s):\n\n%s\n\n%s, and look at the code where it helps to answer. "+
-			"Then draft my reply: answer each of their points, briefly, in the language they wrote in. Don't post anything to Jira; show me the draft.",
-			x.author, x.where, x.url, quote, briefRef(x.where, path, err))
+	quote := "> " + strings.ReplaceAll(x.text, "\n", "\n> ")
+	return m.ticketSession(x.where, x.title, "reply", "from "+firstName(x.author), "look into "+x.author+"'s mention in", pin, func(path string, err error) string {
+		return fmt.Sprintf("%s mentioned me on %s (%s):\n\n%s\n\n%s, and %s\n\n%s\n\n"+
+			"If I then ask for a reply, answer each of their points, briefly, in the language they wrote in, and show me the draft; don't post it to Jira.",
+			x.author, x.where, x.url, quote, briefRef(x.where, path, err), checkCode, explainFirst)
 	})
 }
 
 // pickTicketRepo picks a repo, those on the ticket's branch or holding its MRs
-// first.
-func (m *Model) pickTicketRepo(key, title string, then func(*Model, string, claude.Profile) (tea.Model, tea.Cmd)) {
+// first after pin.
+func (m *Model) pickTicketRepo(key, title string, pin *pinnedDir, then func(*Model, string, claude.Profile) (tea.Model, tea.Cmd)) {
 	lower := strings.ToLower(key)
 	onBranch := slices.ContainsFunc(m.repos, func(r repos.Repo) bool { return strings.Contains(strings.ToLower(r.Branch), lower) })
 	mrRepo := map[string]string{}
@@ -216,10 +224,10 @@ func (m *Model) pickTicketRepo(key, title string, then func(*Model, string, clau
 		}
 	}
 	query := ""
-	if !onBranch && len(names) == 1 {
+	if pin == nil && !onBranch && len(names) == 1 {
 		query = names[0]
 	}
-	m.pickRepo(title, query, func(r repos.Repo) (bool, string) {
+	m.pickDir(title, query, pin, func(r repos.Repo) (bool, string) {
 		if strings.Contains(strings.ToLower(r.Branch), lower) {
 			return true, "on " + r.Branch
 		}
@@ -232,8 +240,8 @@ func (m *Model) pickTicketRepo(key, title string, then func(*Model, string, clau
 
 // ticketSession picks a repo and starts claude paired with the ticket. prompt
 // receives the exported brief; the export runs off the UI thread.
-func (m *Model) ticketSession(key, summary, intent, verb, title string, prompt func(path string, err error) string) (tea.Model, tea.Cmd) {
-	m.pickTicketRepo(key, title, func(m *Model, dir string, p claude.Profile) (tea.Model, tea.Cmd) {
+func (m *Model) ticketSession(key, summary, intent, verb, title string, pin *pinnedDir, prompt func(path string, err error) string) (tea.Model, tea.Cmd) {
+	m.pickTicketRepo(key, title, pin, func(m *Model, dir string, p claude.Profile) (tea.Model, tea.Cmd) {
 		name := m.sessionTitle(intent, verb, key, summary)
 		atl, bg := m.atl, m.background
 		return m, func() tea.Msg {
@@ -320,15 +328,15 @@ func (m *Model) claudeForInbox(it inboxItem) (tea.Model, tea.Cmd) {
 	case kThreads:
 		return m.addressThreads(it.mr)
 	case kMention, kPage:
-		return m.replyToMention(it.ment)
+		return m.lookAtMention(it.ment)
 	case kClaude:
 		return m.jumpTo(it.sess)
 	case kTeams:
-		return m.replyInTeams(it.tw)
+		return m.lookAtTeams(it.tw)
 	case kInvite:
 		m.answerInvite(it.tw)
 	case kMail:
-		return m.replyToMail(it.tw)
+		return m.lookAtMail(it.tw)
 	case kFlow:
 		m.forItem = ""
 		return m.claudeForFlow(it)

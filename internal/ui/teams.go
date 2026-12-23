@@ -164,32 +164,32 @@ func (m *Model) applyPostMRs(msg postMRsMsg) {
 	_ = state.Save(postMRsFile, m.postMRs)
 }
 
-// replyInTeams drafts an answer to a chat or @mention; nothing is sent without an OK.
-func (m *Model) replyInTeams(w teams.Waiting) (tea.Model, tea.Cmd) {
+// lookAtTeams explains a chat or @mention and what it needs; nothing is sent without an OK.
+func (m *Model) lookAtTeams(w teams.Waiting) (tea.Model, tea.Cmd) {
 	what := "wrote to me in Teams (" + w.Where + ")"
 	if w.Kind == "mention" {
 		what = "mentioned me in Teams, in " + w.Where
 	}
 	prompt := fmt.Sprintf("%s %s:\n\n> %s\n\n"+
-		"Read the conversation with `claudia teams show %s` (`claudia teams download <url>` fetches a file it lists), check the code where it helps, and draft my reply: briefly, in the language they wrote in. "+
-		"Only after I OK the exact text, send it with `claudia teams reply %s '<text>'` (add `--file <path>` to attach a file, `--image <path>` to show an image such as a diagram in the message), or react with `claudia teams react %s 👍`.",
-		w.From, what, strings.ReplaceAll(w.Text, "\n", "\n> "), w.Ref, w.Ref, w.Ref)
-	m.pickRepo("reply to "+firstName(w.From)+" in", "", nil, func(m *Model, dir string, p claude.Profile) (tea.Model, tea.Cmd) {
-		sp, _ := launch.New(dir, p, "reply to "+firstName(w.From), prompt)
+		"Read the conversation with `claudia teams show %s` (`claudia teams download <url>` fetches a file it lists), and %s\n\n%s\n\n"+
+		"If I then ask for a reply, draft it briefly, in the language they wrote in. Only after I OK the exact text, send it with `claudia teams reply %s '<text>'` (add `--file <path>` to attach a file, `--image <path>` to show an image such as a diagram in the message), or react with `claudia teams react %s 👍`.",
+		w.From, what, strings.ReplaceAll(w.Text, "\n", "\n> "), w.Ref, checkCode, explainFirst, w.Ref, w.Ref)
+	m.pickDir("look into "+firstName(w.From)+"'s message in", "", m.codeRootPin(), nil, func(m *Model, dir string, p claude.Profile) (tea.Model, tea.Cmd) {
+		sp, _ := launch.New(dir, p, "from "+firstName(w.From), prompt)
 		sp.Kind = "reply"
 		return m.start(sp)
 	})
 	return m, nil
 }
 
-// replyToMail drafts an answer to paste into Outlook; claudia can't send mail (no Mail.Send).
-func (m *Model) replyToMail(w teams.Waiting) (tea.Model, tea.Cmd) {
+// lookAtMail explains a mail and what it needs. A reply is text to paste into Outlook; claudia can't send mail (no Mail.Send).
+func (m *Model) lookAtMail(w teams.Waiting) (tea.Model, tea.Cmd) {
 	prompt := fmt.Sprintf("%s emailed me: %q\n\n> %s\n\n"+
-		"Read the thread with `claudia teams show %s`, check the code where it helps, and draft my reply: briefly, in the language they wrote in. "+
-		"claudia can't send email, so give me the text to paste into Outlook (%s).",
-		w.From, w.Where, strings.ReplaceAll(w.Text, "\n", "\n> "), w.Ref, w.WebURL)
-	m.pickRepo("reply to "+firstName(w.From)+" in", "", nil, func(m *Model, dir string, p claude.Profile) (tea.Model, tea.Cmd) {
-		sp, _ := launch.New(dir, p, "reply to "+firstName(w.From), prompt)
+		"Read the thread with `claudia teams show %s`, and %s\n\n%s\n\n"+
+		"If I then ask for a reply, draft it briefly, in the language they wrote in. claudia can't send email, so give me the text to paste into Outlook (%s).",
+		w.From, w.Where, strings.ReplaceAll(w.Text, "\n", "\n> "), w.Ref, checkCode, explainFirst, w.WebURL)
+	m.pickDir("look into "+firstName(w.From)+"'s mail in", "", m.codeRootPin(), nil, func(m *Model, dir string, p claude.Profile) (tea.Model, tea.Cmd) {
+		sp, _ := launch.New(dir, p, "from "+firstName(w.From), prompt)
 		sp.Kind = "reply"
 		return m.start(sp)
 	})
