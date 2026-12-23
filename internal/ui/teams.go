@@ -174,7 +174,7 @@ func (m *Model) lookAtTeams(w teams.Waiting) (tea.Model, tea.Cmd) {
 		"Read the conversation with `claudia teams show %s` (`claudia teams download <url>` fetches a file it lists), and %s\n\n%s\n\n"+
 		"If I then ask for a reply, draft it briefly, in the language they wrote in. Only after I OK the exact text, send it with `claudia teams reply %s '<text>'` (add `--file <path>` to attach a file, `--image <path>` to show an image such as a diagram in the message), or react with `claudia teams react %s 👍`.",
 		w.From, what, strings.ReplaceAll(w.Text, "\n", "\n> "), w.Ref, checkCode, explainFirst, w.Ref, w.Ref)
-	m.pickDir("look into "+firstName(w.From)+"'s message in", "", m.codeRootPin(), nil, func(m *Model, dir string, p claude.Profile) (tea.Model, tea.Cmd) {
+	m.pickDir("look into "+firstName(w.From)+"'s message in", "", m.mentionPin(), nil, func(m *Model, dir string, p claude.Profile) (tea.Model, tea.Cmd) {
 		sp, _ := launch.New(dir, p, "from "+firstName(w.From), prompt)
 		sp.Kind = "reply"
 		return m.start(sp)
@@ -188,7 +188,7 @@ func (m *Model) lookAtMail(w teams.Waiting) (tea.Model, tea.Cmd) {
 		"Read the thread with `claudia teams show %s`, and %s\n\n%s\n\n"+
 		"If I then ask for a reply, draft it briefly, in the language they wrote in. claudia can't send email, so give me the text to paste into Outlook (%s).",
 		w.From, w.Where, strings.ReplaceAll(w.Text, "\n", "\n> "), w.Ref, checkCode, explainFirst, w.WebURL)
-	m.pickDir("look into "+firstName(w.From)+"'s mail in", "", m.codeRootPin(), nil, func(m *Model, dir string, p claude.Profile) (tea.Model, tea.Cmd) {
+	m.pickDir("look into "+firstName(w.From)+"'s mail in", "", m.mentionPin(), nil, func(m *Model, dir string, p claude.Profile) (tea.Model, tea.Cmd) {
 		sp, _ := launch.New(dir, p, "from "+firstName(w.From), prompt)
 		sp.Kind = "reply"
 		return m.start(sp)

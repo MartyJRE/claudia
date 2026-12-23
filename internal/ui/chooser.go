@@ -169,5 +169,9 @@ func fuzzy(s, q string) bool {
 func pathChoice(dir, root, hint string, value any) choice {
 	rel := strings.TrimPrefix(dir, root+"/")
 	d, base := filepath.Split(rel)
-	return choice{label: sDim.Render(d) + sBold.Render(base), hint: hint, search: rel, value: value}
+	search := rel
+	if dir == root {
+		search = base // its full path would match most queries
+	}
+	return choice{label: sDim.Render(d) + sBold.Render(base), hint: hint, search: search, value: value}
 }

@@ -1274,24 +1274,25 @@ func (m *Model) pickRepo(title, query string, preferred func(repos.Repo) (bool, 
 	m.pickDir(title, query, nil, preferred, then)
 }
 
-// pinnedDir is a dir a picker lists first; it needn't be a repo.
+// pinnedDir is a dir a picker lists before all but the preferred repos; it
+// needn't be a repo.
 type pinnedDir struct {
 	dir, hint string
 	profile   claude.Profile
 }
 
-// codeRootPin is the folder with all repos, for work whose repo isn't known yet.
-// It's outside the work folder, so ProfileFor would guess the personal profile.
-func (m *Model) codeRootPin() *pinnedDir {
-	return &pinnedDir{repos.Root(), "all repos", launch.WorkProfile(m.store.Profiles)}
+// mentionPin is where to look into a mention whose repo isn't known yet. By
+// default that's the code root, for which ProfileFor would guess personal.
+func (m *Model) mentionPin() *pinnedDir {
+	return &pinnedDir{getConfig().AssistantDir, "default", launch.WorkProfile(m.store.Profiles)}
 }
 
-// pickDir is pickRepo with pin, unless nil, listed first.
+// pickDir is pickRepo with pin, unless nil, listed right after the preferred repos.
 func (m *Model) pickDir(title, query string, pin *pinnedDir, preferred func(repos.Repo) (bool, string), then func(*Model, string, claude.Profile) (tea.Model, tea.Cmd)) {
 	root := repos.Root()
-	var first, rest []choice
+	var first, pinned, rest []choice
 	if pin != nil {
-		first = append(first, pathChoice(pin.dir, root, pin.hint, pin.dir))
+		pinned = append(pinned, pathChoice(pin.dir, root, pin.hint, pin.dir))
 	}
 	for _, r := range repos.ByPreference(m.repos, root) {
 		if pin != nil && r.Dir == pin.dir {
@@ -1318,7 +1319,7 @@ func (m *Model) pickDir(title, query string, pin *pinnedDir, preferred func(repo
 		}
 		return m.profileFor(dir, shift[dir])
 	}
-	c := newChooser(title, append(first, rest...), func(m *Model, ch choice) (tea.Model, tea.Cmd) {
+	c := newChooser(title, slices.Concat(first, pinned, rest), func(m *Model, ch choice) (tea.Model, tea.Cmd) {
 		dir := ch.value.(string)
 		return then(m, dir, profile(m, dir))
 	})

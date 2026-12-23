@@ -165,6 +165,8 @@ func TestReviewUsesTheRepoFoldersProfile(t *testing.T) {
 func TestLookFirstFull(t *testing.T) {
 	m := newModelShell(t)
 	root := repos.Root()
+	home := root + "/Work/mono"
+	withConfig(t, func(c *config.Config) { c.AssistantDir = home })
 	m.store.Profiles = []claude.Profile{{Name: "work", Dir: "/p/work"}, {Name: "personal", Dir: "/p/personal"}}
 	m.repos = []repos.Repo{{Dir: root + "/blog"}, {Dir: root + "/Work/payments", Project: "g/payments"}}
 	mr := m.gl.Review[0]
@@ -188,14 +190,24 @@ func TestLookFirstFull(t *testing.T) {
 		} else {
 			sp = (*started)[len(*started)-1]
 		}
-		if sp.Dir != root || sp.Profile.Name != "work" || sp.Kind != "reply" {
-			t.Errorf("%s: enter starts in the code root as work: %s %s %s", name, sp.Dir, sp.Profile.Name, sp.Kind)
+		dir := home
+		if name == "jira" {
+			dir = root + "/Work/payments"
+		}
+		if sp.Dir != dir || sp.Profile.Name != "work" || sp.Kind != "reply" {
+			t.Errorf("%s: enter starts in the ticket's repo, else assistant_dir, as work: %s %s %s", name, sp.Dir, sp.Profile.Name, sp.Kind)
 		}
 		if p := promptOf(sp); !strings.Contains(p, "don't draft a reply") || strings.Contains(p, "%!") {
 			t.Errorf("%s: explains before drafting: %q", name, p)
 		}
 	}
 
+	m.lookAtMention(mention{jira: true, where: "ABC-9", title: "Export", author: "Eve Smith", url: "u"})
+	if got := m.chooser.shown[1].value; got != home {
+		t.Errorf("assistant_dir comes right after the ticket's repo: %v", got)
+	}
+
+	withConfig(t, func(c *config.Config) { c.AssistantDir = root })
 	m.lookAtTeams(w)
 	pressShell(m, "tab")
 	pressShell(m, "enter")
@@ -203,6 +215,10 @@ func TestLookFirstFull(t *testing.T) {
 		t.Errorf("tab moves on from the work profile: %s %s", sp.Dir, sp.Profile.Name)
 	}
 	m.lookAtTeams(w)
+	m.chooser.setQuery("work")
+	if ch, _ := m.chooser.selected(); ch.value != root+"/Work/payments" {
+		t.Errorf("the code root doesn't match on its path: %v", ch.value)
+	}
 	m.chooser.setQuery("blog")
 	pressShell(m, "enter")
 	if sp := (*started)[len(*started)-1]; sp.Dir != root+"/blog" || sp.Profile.Name != "personal" {

@@ -490,8 +490,9 @@ mistake, claudia says what's wrong and keeps the settings it had.
   started with the `work` profile (`work_profile` to pick another); other repos
   use `personal` if it exists.
 - `personal_dir` is the folder under `code_root` where `n`'s new GitHub repos go.
-- `assistant_dir` is where `@`'s assistant starts unless you pick another dir;
-  it needn't be a repo (default `code_root`).
+- `assistant_dir` is where `@`'s assistant, and `c` on a mention, message or mail
+  whose repo isn't known, start unless you pick another dir; it needn't be a repo
+  (default `code_root`).
 - `vault`: an Obsidian vault, e.g. `"~/Documents/Notes"`; `vault_projects` is its
   folder with one subfolder per ticket (default `01 - Projects`).
 - `remote_control`: profiles whose sessions start with Remote Control, e.g. `["work"]`.

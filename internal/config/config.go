@@ -31,7 +31,8 @@ type Config struct {
 	// WorkDir is the folder under CodeRoot whose repos are listed first and
 	// started with the work profile; defaults to "Work".
 	WorkDir string `json:"work_dir"`
-	// AssistantDir is where the @ assistant's picker starts; defaults to CodeRoot.
+	// AssistantDir is where the pickers of the @ assistant and of a mention
+	// without a known repo start; defaults to CodeRoot.
 	AssistantDir string `json:"assistant_dir"`
 	// PersonalDir is the folder under CodeRoot where new GitHub repos go;
 	// defaults to "Personal".
