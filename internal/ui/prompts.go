@@ -191,7 +191,7 @@ func (m *Model) mrList(key string) string {
 
 // lookAtMention explains a Jira or Confluence mention and what it needs.
 func (m *Model) lookAtMention(x mention) (tea.Model, tea.Cmd) {
-	pin := m.codeRootPin()
+	pin := m.mentionPin()
 	if !x.jira {
 		prompt := fmt.Sprintf("I was mentioned on the Confluence page %q (%s). Read it with the Atlassian MCP, find where I'm mentioned, and %s\n\n%s\n\n"+
 			"If I then ask for a reply, show me the draft; don't post it to Confluence.", x.title, x.url, checkCode, explainFirst)
@@ -211,7 +211,7 @@ func (m *Model) lookAtMention(x mention) (tea.Model, tea.Cmd) {
 }
 
 // pickTicketRepo picks a repo, those on the ticket's branch or holding its MRs
-// first after pin.
+// first, then pin.
 func (m *Model) pickTicketRepo(key, title string, pin *pinnedDir, then func(*Model, string, claude.Profile) (tea.Model, tea.Cmd)) {
 	lower := strings.ToLower(key)
 	onBranch := slices.ContainsFunc(m.repos, func(r repos.Repo) bool { return strings.Contains(strings.ToLower(r.Branch), lower) })
