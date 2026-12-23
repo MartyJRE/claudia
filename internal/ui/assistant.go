@@ -65,7 +65,9 @@ func (m *Model) assistantRow(id string) (row, bool) {
 }
 
 func (m *Model) pickAssistantDir() {
-	m.pickDir("assistant in", "", getConfig().AssistantDir, nil, func(m *Model, dir string, p claude.Profile) (tea.Model, tea.Cmd) {
+	dir := getConfig().AssistantDir
+	pin := &pinnedDir{dir, "default", launch.ProfileFor(dir, m.store.Profiles)}
+	m.pickDir("assistant in", "", pin, nil, func(m *Model, dir string, p claude.Profile) (tea.Model, tea.Cmd) {
 		a := assistant{ID: launch.NewID(), Dir: dir, Day: today()}
 		if err := state.Save(assistantFile, a); err != nil {
 			m.setFlash(err.Error(), true)

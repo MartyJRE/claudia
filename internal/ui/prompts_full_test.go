@@ -9,8 +9,10 @@ import (
 	"github.com/MartyJRE/claudia/internal/atlassian"
 	"github.com/MartyJRE/claudia/internal/claude"
 	"github.com/MartyJRE/claudia/internal/config"
+	"github.com/MartyJRE/claudia/internal/gitlab"
 	"github.com/MartyJRE/claudia/internal/launch"
 	"github.com/MartyJRE/claudia/internal/repos"
+	"github.com/MartyJRE/claudia/internal/teams"
 )
 
 // pickIntent chooses one of claudeForTicket's sessions, then the first repo,
@@ -70,19 +72,19 @@ func TestReplyToMentionFull(t *testing.T) {
 	m := newModelShell(t)
 	m.repos = []repos.Repo{{Dir: "/code/ops"}, {Dir: "/code/payments"}}
 	started := fakeStart(t, "ops:1", nil)
-	m.replyToMention(mention{title: "Runbook", url: "https://x/wiki/42", where: "OPS"})
+	m.lookAtMention(mention{title: "Runbook", url: "https://x/wiki/42", where: "OPS"})
 	pressShell(m, "enter")
-	if len(*started) != 1 || (*started)[0].Name != "reply: Runbook" || !strings.Contains(promptOf((*started)[0]), `Confluence page "Runbook" (https://x/wiki/42)`) {
-		t.Errorf("a Confluence reply starts in the picked repo: %+v", *started)
+	if len(*started) != 1 || (*started)[0].Name != "mention: Runbook" || !strings.Contains(promptOf((*started)[0]), `Confluence page "Runbook" (https://x/wiki/42)`) {
+		t.Errorf("a Confluence mention starts a session: %+v", *started)
 	}
 
-	m.replyToMention(mention{jira: true, where: "ABC-1", title: "Payments export", author: "Eve Smith", text: "can you\ncheck?", url: "u1"})
+	m.lookAtMention(mention{jira: true, where: "ABC-1", title: "Payments export", author: "Eve Smith", text: "can you\ncheck?", url: "u1"})
 	msg := pressShell(m, "enter")().(startMsg)
 	p := promptOf(msg.sp)
 	if !strings.HasPrefix(p, "Eve Smith mentioned me on ABC-1 (u1):\n\n> can you\n> check?") || !strings.Contains(p, "Read the Jira issue ABC-1") {
 		t.Errorf("a Jira reply quotes the comment: %q", p)
 	}
-	if msg.sp.Name != "reply to Eve: Payments export" {
+	if msg.sp.Name != "from Eve: Payments export" {
 		t.Errorf("name: %q", msg.sp.Name)
 	}
 }
@@ -157,5 +159,58 @@ func TestReviewUsesTheRepoFoldersProfile(t *testing.T) {
 		if got := (*started)[len(*started)-1]; got.Dir != c.dir || got.Profile.Name != c.profile {
 			t.Errorf("review in %s ran with %q, want %q", c.dir, got.Profile.Name, c.profile)
 		}
+	}
+}
+
+func TestLookFirstFull(t *testing.T) {
+	m := newModelShell(t)
+	root := repos.Root()
+	m.store.Profiles = []claude.Profile{{Name: "work", Dir: "/p/work"}, {Name: "personal", Dir: "/p/personal"}}
+	m.repos = []repos.Repo{{Dir: root + "/blog"}, {Dir: root + "/Work/payments", Project: "g/payments"}}
+	mr := m.gl.Review[0]
+	mr.WebURL = "https://gitlab.com/g/payments/-/merge_requests/11"
+	m.ix.TicketMRs = map[string][]gitlab.MR{"ABC-9": {mr}}
+	started := fakeStart(t, "code:1", nil)
+
+	w := teams.Waiting{Ref: "chat/a/1", From: "Lukas Laczi", Where: "chat", Text: "hi"}
+	for name, look := range map[string]func(){
+		"confluence": func() { m.lookAtMention(mention{title: "Runbook", url: "u"}) },
+		"jira": func() {
+			m.lookAtMention(mention{jira: true, where: "ABC-9", title: "Export", author: "Eve Smith", url: "u"})
+		},
+		"teams": func() { m.lookAtTeams(w) },
+		"mail":  func() { m.lookAtMail(w) },
+	} {
+		look()
+		var sp launch.Spec
+		if cmd := pressShell(m, "enter"); name == "jira" {
+			sp = cmd().(startMsg).sp
+		} else {
+			sp = (*started)[len(*started)-1]
+		}
+		if sp.Dir != root || sp.Profile.Name != "work" || sp.Kind != "reply" {
+			t.Errorf("%s: enter starts in the code root as work: %s %s %s", name, sp.Dir, sp.Profile.Name, sp.Kind)
+		}
+		if p := promptOf(sp); !strings.Contains(p, "don't draft a reply") || strings.Contains(p, "%!") {
+			t.Errorf("%s: explains before drafting: %q", name, p)
+		}
+	}
+
+	m.lookAtTeams(w)
+	pressShell(m, "tab")
+	pressShell(m, "enter")
+	if sp := (*started)[len(*started)-1]; sp.Dir != root || sp.Profile.Name != "personal" {
+		t.Errorf("tab moves on from the work profile: %s %s", sp.Dir, sp.Profile.Name)
+	}
+	m.lookAtTeams(w)
+	m.chooser.setQuery("blog")
+	pressShell(m, "enter")
+	if sp := (*started)[len(*started)-1]; sp.Dir != root+"/blog" || sp.Profile.Name != "personal" {
+		t.Errorf("a picked repo keeps its own profile: %s %s", sp.Dir, sp.Profile.Name)
+	}
+
+	m.ticketSession("ABC-9", "", "continue", "continue", "continue in", nil, func(string, error) string { return "" })
+	if q := m.chooser.in.Value(); q != "payments" {
+		t.Errorf("a ticket session still prefills the MR's repo: %q", q)
 	}
 }

@@ -144,14 +144,14 @@ func TestMentionsKeys(t *testing.T) {
 		t.Error("J on a page mention stays")
 	}
 	pressViews(m, "c")
-	if m.chooser == nil || m.chooser.title != "reply on Runbook in" {
-		t.Errorf("c on a page picks a repo for the reply: %+v", m.chooser)
+	if m.chooser == nil || m.chooser.title != "look into Runbook in" {
+		t.Errorf("c on a page picks where to look into it: %+v", m.chooser)
 	}
 	pressViews(m, "esc")
 	m.cur[vMentions].pos = 0
 	pressViews(m, "c")
-	if m.chooser == nil || m.chooser.title != "reply to Bob Builder in" {
-		t.Errorf("c on a comment picks a repo for the reply: %+v", m.chooser)
+	if m.chooser == nil || m.chooser.title != "look into Bob Builder's mention in" {
+		t.Errorf("c on a comment picks where to look into it: %+v", m.chooser)
 	}
 	pressViews(m, "esc")
 	for _, k := range []string{"o", "y"} {

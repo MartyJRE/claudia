@@ -183,7 +183,7 @@ func (m *Model) runStep(f flow.Flow, i int, key, summary string) (tea.Model, tea
 		}
 		return m, m.stepCmd(f, i, key, summary, dir, prof)
 	}
-	m.pickTicketRepo(key, f.Steps[i].Name+" "+key+" in", func(m *Model, dir string, prof claude.Profile) (tea.Model, tea.Cmd) {
+	m.pickTicketRepo(key, f.Steps[i].Name+" "+key+" in", nil, func(m *Model, dir string, prof claude.Profile) (tea.Model, tea.Cmd) {
 		if f.Profile != "" {
 			var err error
 			if prof, err = f.ProfileIn(dir, m.store.Profiles); err != nil {
@@ -295,7 +295,7 @@ func (m *Model) claudeForFlow(it inboxItem) (tea.Model, tea.Cmd) {
 	if d := p.Flow.Dir; d != "" {
 		return answer(m, d, launch.ProfileFor(d, m.store.Profiles))
 	}
-	m.pickTicketRepo(it.ticket, "answer on "+it.ticket+" in", answer)
+	m.pickTicketRepo(it.ticket, "answer on "+it.ticket+" in", nil, answer)
 	return m, nil
 }
 
