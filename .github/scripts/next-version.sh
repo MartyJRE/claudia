@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # next-version.sh: prints the tag the next release gets, or nothing when HEAD
 # is already tagged. It bumps the patch of the latest vX.Y.Z tag, unless a commit
-# since then has a "Release: minor" or "Release: major" trailer. The first is v0.1.0.
+# since then has a "Release: minor" or "Release: major" line. The first is v0.1.0.
+# Not %(trailers): git skips the line when a blank one separates it from Co-Authored-By.
 set -euo pipefail
 
 if [ -n "$(git tag --points-at HEAD --list 'v*')" ]; then
@@ -14,7 +15,7 @@ if [ -z "$last" ]; then
 fi
 
 bump=patch
-for t in $(git log --format='%(trailers:key=Release,valueonly)' "$last..HEAD" | tr 'A-Z' 'a-z'); do
+for t in $(git log --format=%b "$last..HEAD" | tr 'A-Z' 'a-z' | sed -nE 's/^release:[[:space:]]*(minor|major)[[:space:]]*$/\1/p'); do
   case $t in
     major) bump=major ;;
     minor) [ $bump = major ] || bump=minor ;;
